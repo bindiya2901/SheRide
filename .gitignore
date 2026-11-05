@@ -1,0 +1,14 @@
+.venv/
+backend/.venv/
+python_portable/
+python_embed/
+*.exe
+*.zip
+__pycache__/
+*.pyc
+sheride.db
+.pytest_cache/
+frontend/build/
+frontend/.dart_tool/
+frontend/android/.gradle/
+.vscode/

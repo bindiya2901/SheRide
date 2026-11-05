@@ -1,0 +1,32 @@
+name: sheride_app
+description: "SheRide: Women-Centric Smart Mobility & Continuous Ride Safety Platform"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  provider: ^6.1.2
+  http: ^1.2.2
+  web_socket_channel: ^3.0.1
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  geolocator: ^13.0.2
+  shared_preferences: ^2.3.3
+  intl: ^0.19.0
+  flutter_markdown: ^0.7.4+1
+  uuid: ^4.5.1
+  razorpay_flutter: ^1.4.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
