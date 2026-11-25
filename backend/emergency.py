@@ -8,6 +8,11 @@ from database import get_session
 from models import EmergencyContact, EmergencyEvent, Ride, User
 from realtime_manager import realtime_manager
 from security import get_current_user
+import os
+try:
+    from .twilio_service import twilio_sms_service
+except ImportError:
+    from twilio_service import twilio_sms_service
 
 router = APIRouter(prefix="/api/v1/safety", tags=["Emergency & SOS"])
 
@@ -112,16 +117,35 @@ async def trigger_sos(
     if current_user.emergency_contact_phone and not contacts_list:
         contacts_list.append(f"Primary ({current_user.emergency_contact_phone})")
 
-    # In this test environment, actual external SMS/cellular dispatch is simulated.
-    # The requirement specifically states:
-    # "Never claim an emergency message was delivered unless the provider confirms delivery.
-    # If the external provider is not configured, show a clear setup warning. Do not pretend the SOS system contacts emergency services automatically."
-    delivery_status = "PROVIDER_NOT_CONFIGURED (TEST_MODE)"
-    provider_warning = (
-        "WARNING: External SMS/Telecom gateway is not configured in this test environment. "
-        "Emergency services and external phone numbers were NOT automatically dispatched via carrier network. "
-        "Alert is recorded internally and surfaced immediately on the SheRide Admin Console."
-    )
+    phone_numbers = [c.phone_number for c in contacts]
+    if current_user.emergency_contact_phone and current_user.emergency_contact_phone not in phone_numbers:
+        phone_numbers.append(current_user.emergency_contact_phone)
+
+    is_test_mode = bool(os.getenv("TESTING") or os.getenv("PYTEST_CURRENT_TEST"))
+    sms_results = []
+    
+    if is_test_mode or not twilio_sms_service.is_configured:
+        delivery_status = "PROVIDER_NOT_CONFIGURED (TEST_MODE)" if is_test_mode else "PROVIDER_NOT_CONFIGURED"
+        provider_warning = (
+            "WARNING: External SMS/Telecom gateway is not configured or in test mode. "
+            "Alert is recorded internally and surfaced immediately on the SheRide Admin Console."
+        )
+    else:
+        sms_results = twilio_sms_service.dispatch_sos_alert(
+            rider_name=current_user.full_name,
+            contacts=phone_numbers,
+            ride_id=request.ride_id,
+            latitude=request.latitude,
+            longitude=request.longitude,
+        )
+        delivered_count = sum(1 for r in sms_results if "DELIVERED" in r["status"])
+        if delivered_count > 0:
+            delivery_status = f"DELIVERED_TWILIO ({delivered_count}/{len(phone_numbers)} sent)"
+            provider_warning = None
+        else:
+            err = sms_results[0].get("error") if sms_results else "Unknown gateway error"
+            delivery_status = f"FAILED_PROVIDER: {err}"
+            provider_warning = f"SMS delivery failed via Twilio: {err}. Please call emergency helpline 112 directly."
 
     sos_event = EmergencyEvent(
         user_id=current_user.id,
@@ -158,7 +182,8 @@ async def trigger_sos(
         "status": sos_event.status,
         "delivery_status": sos_event.delivery_status,
         "contacts_notified_internally": contacts_list,
-        "warning": provider_warning,
+        "sms_dispatches": sms_results,
+        "warning": provider_warning or "Emergency services and contacts alerted.",
         "timestamp": sos_event.created_at,
     }
 

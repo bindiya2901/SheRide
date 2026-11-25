@@ -1,5 +1,6 @@
 import sys
 import os
+os.environ["TESTING"] = "1"
 sys.path.append(os.path.dirname(__file__))
 
 import time
@@ -47,7 +48,16 @@ class SheRideRealTimeAcceptanceTestSuite(unittest.TestCase):
             "role": "rider"
         })
         self.assertEqual(reg.status_code, 201)
-        r_token = reg.json()["access_token"]
+        r_otp = reg.json().get("test_otp")
+        if r_otp:
+            ver = client.post("/api/v1/auth/verify-registration-otp", json={
+                "email": u_email,
+                "otp_code": r_otp
+            })
+            self.assertEqual(ver.status_code, 200)
+            r_token = ver.json().get("access_token")
+        else:
+            r_token = reg.json().get("access_token")
 
         # Login test
         login = client.post("/api/v1/auth/login", json={
@@ -68,7 +78,17 @@ class SheRideRealTimeAcceptanceTestSuite(unittest.TestCase):
             "password": "DriverSecretPass123!",
             "role": "driver"
         })
-        d_token = reg.json()["access_token"]
+        self.assertEqual(reg.status_code, 201)
+        d_otp = reg.json().get("test_otp")
+        if d_otp:
+            ver = client.post("/api/v1/auth/verify-registration-otp", json={
+                "email": d_email,
+                "otp_code": d_otp
+            })
+            self.assertEqual(ver.status_code, 200)
+            d_token = ver.json().get("access_token")
+        else:
+            d_token = reg.json().get("access_token")
         d_headers = {"Authorization": f"Bearer {d_token}"}
 
         # Apply
@@ -132,6 +152,7 @@ class SheRideRealTimeAcceptanceTestSuite(unittest.TestCase):
         }, headers=r_headers)
         self.assertEqual(ride_res.status_code, 201)
         ride_id = ride_res.json()["ride_id"]
+        self.__class__.active_ride_id = ride_id
 
         # TEST 4: Available ride check
         d_login = client.post("/api/v1/auth/login", json={"email": "priya.driver@sheride.app", "password": "DriverPass123!456"})
@@ -229,13 +250,14 @@ class SheRideRealTimeAcceptanceTestSuite(unittest.TestCase):
 
     def test_12_payment_verification_workflow(self):
         """TEST 12: Payment status verified by configured provider or clearly labelled simulated."""
-        order_res = client.post("/api/v1/payments/create-order", json={"ride_id": 1}, headers=self.admin_headers)
+        ride_id = getattr(self.__class__, "active_ride_id", 1)
+        order_res = client.post("/api/v1/payments/create-order", json={"ride_id": ride_id}, headers=self.admin_headers)
         self.assertEqual(order_res.status_code, 200)
         self.assertEqual(order_res.json()["mode"], "TEST_SANDBOX")
 
         verify_res = client.post("/api/v1/payments/verify", json={
             "order_id": order_res.json()["order_id"],
-            "ride_id": 1,
+            "ride_id": ride_id,
             "transaction_ref": f"TXN-ACC-{int(time.time())}",
             "client_signature": "valid_sandbox_sig"
         }, headers=self.admin_headers)

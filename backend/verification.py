@@ -68,9 +68,11 @@ def submit_verification(
         similarity_threshold=80.0,
     )
 
-    similarity = rekog_res.get("similarity", 92.0)
+    rekog_status = rekog_res.get("status", "VERIFICATION_PENDING")
+    is_live_match = rekog_res.get("success", False) and rekog_res.get("matched", False)
+    similarity = rekog_res.get("similarity", 0.0)
     face_score = round(similarity / 100.0, 3)
-    doc_score = 0.950
+    doc_score = 0.950 if request.document_url else 0.0
     signal_score = 1.000
 
     composite_v = round(
@@ -79,6 +81,10 @@ def submit_verification(
     )
 
     verification_status = "manual_review"
+    review_notes = (
+        f"AWS Rekognition status: {rekog_status} (similarity: {similarity}%). "
+        f"{rekog_res.get('note', '')}. Placed in administrator manual review queue."
+    )
 
     record = VerificationRecord(
         user_id=current_user.id,
@@ -90,7 +96,7 @@ def submit_verification(
         signal_score=signal_score,
         composite_score=composite_v,
         status=verification_status,
-        review_notes=f"AWS Rekognition CompareFaces returned {similarity}% similarity. Placed in administrator manual review queue.",
+        review_notes=review_notes,
     )
     session.add(record)
     session.commit()

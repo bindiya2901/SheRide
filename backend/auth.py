@@ -13,9 +13,11 @@ from sqlmodel import Session, select
 try:
     from .database import get_session
     from .models import User, RegistrationOTP, OTPRequest, RideOTP
+    from .twilio_service import twilio_sms_service
 except ImportError:
     from database import get_session
     from models import User, RegistrationOTP, OTPRequest, RideOTP
+    from twilio_service import twilio_sms_service
 from security import get_current_user
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
@@ -69,6 +71,25 @@ class ResetPasswordRequest(BaseModel):
     email: EmailStr
     reset_token: str
     new_password: str = Field(min_length=8, max_length=128)
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
+
+
+REFRESH_TOKEN_DAYS = 30
+
+
+def create_refresh_token(user: User) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user.id),
+        "email": user.email,
+        "type": "refresh",
+        "iat": now,
+        "exp": now + timedelta(days=REFRESH_TOKEN_DAYS),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
 def create_access_token(user: User) -> str:
@@ -390,9 +411,12 @@ def login(
         )
 
     token = create_access_token(user)
+    refresh_tok = create_refresh_token(user)
 
     return {
         "access_token": token,
+        "refresh_token": refresh_tok,
+        "token_type": "bearer",
         "user": {
             "id": user.id,
             "full_name": user.full_name,
@@ -438,3 +462,110 @@ def update_profile(
     session.commit()
     session.refresh(current_user)
     return current_user
+
+
+# ------------------------------------------------------------
+# TOKEN REFRESH & PASSWORD RESET WORKFLOW
+# ------------------------------------------------------------
+
+@router.post("/refresh")
+def refresh_token(
+    request: RefreshTokenRequest,
+    session: Session = Depends(get_session),
+):
+    try:
+        payload = jwt.decode(request.refresh_token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "refresh":
+            raise HTTPException(status_code=400, detail="Invalid token type.")
+        user_id = int(payload.get("sub"))
+    except (jwt.PyJWTError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token is invalid or expired.",
+        )
+
+    user = session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User account not found.")
+
+    new_access = create_access_token(user)
+    new_refresh = create_refresh_token(user)
+    return {
+        "access_token": new_access,
+        "refresh_token": new_refresh,
+        "token_type": "bearer",
+    }
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    request: ForgotPasswordRequest,
+    session: Session = Depends(get_session),
+):
+    email = str(request.email).lower().strip()
+    user = session.exec(select(User).where(User.email == email)).first()
+    if not user:
+        # Do not leak whether the email is registered
+        return {
+            "success": True,
+            "message": "If an account exists with this email, password reset instructions have been sent.",
+        }
+
+    now = datetime.now(timezone.utc)
+    reset_payload = {
+        "sub": str(user.id),
+        "email": user.email,
+        "type": "reset",
+        "iat": now,
+        "exp": now + timedelta(minutes=15),
+    }
+    reset_token = jwt.encode(reset_payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+    if twilio_sms_service.is_configured and user.phone:
+        sms_msg = (
+            f"SheRide Security: A password reset request was initiated for your account. "
+            f"Use your registered email to complete the reset. Code: {reset_token[:8]}"
+        )
+        twilio_sms_service.send_sms(user.phone, sms_msg)
+
+    is_test_env = bool(os.getenv("TESTING") or os.getenv("PYTEST_CURRENT_TEST"))
+    return {
+        "success": True,
+        "message": "Password reset instructions have been sent to your registered contact.",
+        "reset_token": reset_token if is_test_env else None,
+    }
+
+
+@router.post("/reset-password")
+def reset_password(
+    request: ResetPasswordRequest,
+    session: Session = Depends(get_session),
+):
+    email = str(request.email).lower().strip()
+    try:
+        payload = jwt.decode(request.reset_token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "reset":
+            raise HTTPException(status_code=400, detail="Invalid reset token type.")
+        if payload.get("email") != email:
+            raise HTTPException(status_code=400, detail="Token does not match provided email address.")
+        user_id = int(payload.get("sub"))
+    except (jwt.PyJWTError, ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Reset token is invalid or has expired.")
+
+    if len(request.new_password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters long.")
+
+    user = session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User account not found.")
+
+    user.password_hash = password_hash.hash(request.new_password)
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+
+    return {
+        "success": True,
+        "message": "Password has been successfully updated. You may now log in with your new password.",
+    }
+

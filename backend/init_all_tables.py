@@ -6,7 +6,12 @@ from sqlmodel import SQLModel, Session, select
 from pwdlib import PasswordHash
 from database import engine
 from models import (
-    User, Driver, Vehicle, FareConfiguration, DrivingLesson, SheFixArticle, Tribe, CommunityPost
+    User, Driver, DriverApplication, Vehicle, Ride,
+    OTPRequest, RegistrationOTP, RideOTP, RideLocation, RideStatusHistory,
+    FareConfiguration, EmergencyContact, EmergencyEvent, TripGuardianEvent,
+    VerificationRecord, Payment, RazorpayOrder, Rating,
+    Tribe, TribeMember, CommunityPost, CommunityComment, CommunityLike,
+    DrivingLesson, LessonProgress, SheFixArticle, AuditLog, Notification
 )
 
 password_hash = PasswordHash.recommended()

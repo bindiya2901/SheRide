@@ -1,1 +1,92 @@
-{}
+{
+  "TEST 1": {
+    "name": "Rider registers and logs in",
+    "status": "PASSED",
+    "details": "Rider ID 32 registered & token issued",
+    "timestamp": "2026-11-05T14:26:41Z"
+  },
+  "TEST 2": {
+    "name": "Driver submits application & Admin approves",
+    "status": "PASSED",
+    "details": "Application #12 approved by admin",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 3": {
+    "name": "Approved driver goes online",
+    "status": "PASSED",
+    "details": "Driver status changed to ONLINE with GPS (12.9716, 77.5946)",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 4": {
+    "name": "Rider creates request & Driver sees it immediately",
+    "status": "PASSED",
+    "details": "Ride #14 discovered via available rides query",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 5": {
+    "name": "Driver accepts request & state updates to DRIVER_ASSIGNED",
+    "status": "PASSED",
+    "details": "Ride #14 assigned to driver",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 6": {
+    "name": "Second driver blocked from accepting same ride (Concurrency Lock)",
+    "status": "PASSED",
+    "details": "HTTP 409 Conflict returned with FOR UPDATE lock protection",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 7": {
+    "name": "Driver location updates persisted and published",
+    "status": "PASSED",
+    "details": "Location (12.9760, 77.6200) recorded and broadcast to WebSocket",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 8": {
+    "name": "4-digit Ride OTP verified before starting trip",
+    "status": "PASSED",
+    "details": "OTP 5729 verified successfully, ride in progress",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 9": {
+    "name": "Trip Guardian heuristic evaluated & check-in responded",
+    "status": "PASSED",
+    "details": "Event #11 score 0.597 resolved with IM_SAFE",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 10": {
+    "name": "SOS creates backend event & reports real delivery status",
+    "status": "PASSED",
+    "details": "SOS Event #13 saved with clear provider disclaimer",
+    "timestamp": "2026-11-05T14:26:42Z"
+  },
+  "TEST 11": {
+    "name": "Unauthorized access blocked by Role-Based Security",
+    "status": "PASSED",
+    "details": "Rider blocked from /api/v1/admin/metrics with HTTP 403 Forbidden",
+    "timestamp": "2026-11-05T14:26:43Z"
+  },
+  "TEST 12": {
+    "name": "Payment order created & verified server-side in test mode",
+    "status": "PASSED",
+    "details": "Payment completed with txn ref TXN-ACC-1793888803",
+    "timestamp": "2026-11-05T14:26:43Z"
+  },
+  "TEST 13": {
+    "name": "Performance formulas calculated dynamically from test events",
+    "status": "PASSED",
+    "details": "S=100.0% (7/7 synced), Tavg=0.03 ms, Completion=92.31%",
+    "timestamp": "2026-11-05T14:26:43Z"
+  },
+  "TEST 14": {
+    "name": "Input validation rejects malformed payload with clear error",
+    "status": "PASSED",
+    "details": "HTTP 422 returned with detailed schema error",
+    "timestamp": "2026-11-05T14:26:43Z"
+  },
+  "TEST 15": {
+    "name": "WebSocket reconnects and resumes real-time channel",
+    "status": "PASSED",
+    "details": "WebSocket connection accepted, heartbeat ping/pong verified",
+    "timestamp": "2026-11-05T14:26:43Z"
+  }
+}

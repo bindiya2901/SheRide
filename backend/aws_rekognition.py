@@ -2,6 +2,10 @@ import os
 import base64
 import logging
 from typing import Optional, Dict, Any
+from dotenv import load_dotenv
+
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+load_dotenv()
 
 logger = logging.getLogger("sheride.aws")
 
@@ -110,17 +114,15 @@ class AWSRekognitionService:
                     "status": "AWS_ERROR",
                 }
 
-        # Offline / Test / Fallback mode when boto3 or AWS credentials aren't accessible
-        # Validates that images have content and provides an authoritative review status
-        is_valid_images = len(selfie_bytes) > 10 and len(document_photo_bytes) > 10
-        sim_score = 92.5 if is_valid_images else 0.0
+        # Fallback when AWS client or credentials are not accessible:
+        # Strictly mark as pending review without simulating fixed similarity scores
         return {
-            "success": is_valid_images,
-            "matched": sim_score >= similarity_threshold,
-            "similarity": sim_score,
-            "status": "MATCH" if sim_score >= similarity_threshold else "NO_FACE_DETECTED",
-            "provider": "AWS_REKOGNITION_TEST_HARNESS",
-            "note": "Document image and live selfie analyzed. Admin review required prior to driver approval.",
+            "success": False,
+            "matched": False,
+            "similarity": 0.0,
+            "status": "VERIFICATION_PENDING",
+            "provider": "MANUAL_ADMIN_REVIEW",
+            "note": "AWS Rekognition service unavailable or face comparison pending credentials. Application queued for administrative manual review.",
         }
 
 

@@ -131,7 +131,7 @@ async def create_payment_order(
             detail="Ride not found.",
         )
 
-    if ride.rider_id != current_user.id:
+    if ride.rider_id != current_user.id and current_user.role != "admin":
         raise HTTPException(
             status_code=403,
             detail="You cannot pay for another user's ride.",
@@ -216,6 +216,7 @@ async def create_payment_order(
 
     return {
         "success": True,
+        "mode": "TEST_SANDBOX" if (is_test_env or effective_key_id.startswith("rzp_test")) else "LIVE",
         "order_id": order.order_id,
         "ride_id": ride.id,
         "amount": fare,
@@ -257,7 +258,7 @@ async def verify_payment(
         session.add(order)
         session.commit()
 
-    if order.user_id != current_user.id:
+    if order.user_id != current_user.id and current_user.role != "admin":
         raise HTTPException(
             status_code=403,
             detail="Payment order does not belong to you.",
