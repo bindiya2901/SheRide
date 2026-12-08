@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from main import app
 from database import get_session
 from sqlmodel import Session, SQLModel, create_engine
+from sqlalchemy.pool import StaticPool
 from models import Payment, Ride, User
 import hmac, hashlib, json
 
