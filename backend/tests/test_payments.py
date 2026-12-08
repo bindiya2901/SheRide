@@ -18,12 +18,13 @@ def override_get_session():
     with Session(engine) as session:
         yield session
 
-app.dependency_overrides[get_session] = override_get_session
-
 client = TestClient(app)
 
 @pytest.fixture(name="setup_db")
 def setup_db_fixture():
+    # Bind this module's engine per test: every test module owns its own engine,
+    # so a module-level override would be clobbered by whichever module imported last.
+    app.dependency_overrides[get_session] = override_get_session
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
         # Create a test user
@@ -51,6 +52,8 @@ def setup_db_fixture():
     yield
     # Teardown
     SQLModel.metadata.drop_all(engine)
+    app.dependency_overrides.pop(get_session, None)
+    app.dependency_overrides.pop(get_current_user, None)
 
 from security import get_current_user
 
