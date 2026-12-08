@@ -6,6 +6,7 @@ from sqlmodel import Session, SQLModel
 
 from main import app  # Assuming the FastAPI app is defined in main.py
 from database import get_session
+import models  # noqa: F401  (registers every table in SQLModel.metadata)
 from models import Ride, User, Payment
 
 # Use an in-memory SQLite database for testing
