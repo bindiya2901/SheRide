@@ -205,3 +205,29 @@ All 15 real-time acceptance scenarios defined in Section 22 have been executed a
   - External SMS / Cellular Telecom Provider (clearly labelled with setup warning).
   - Payment Gateway in Test/Sandbox mode (`rzp_test_SHERIDE_SANDBOX_KEY`).
   - Production AWS Cloud deployment (Architecture, Dockerfile, and Terraform IaC configured).
+
+---
+
+## Dependency security coverage
+
+AppJet's managed OSV scan resolves and checks the dependency graphs below. Coverage is **partial by design** — it is not a whole-application security guarantee.
+
+| Ecosystem | Source of truth | Status |
+| --- | --- | --- |
+| PyPI (backend runtime) | `uv.lock` (resolved via `uv lock` from the pinned `requirements.txt`) | Scanned — 118 packages resolved across Pub + PyPI, 0 known findings at last run |
+| Dart/Flutter packages | `frontend/pubspec.lock` | Scanned (Pub ecosystem) |
+| Android Gradle modules | `frontend/android/settings.gradle.kts` | **Not scanned** — see below |
+| Gradle distribution 9.3.1 | `frontend/android/gradle/wrapper/gradle-wrapper.properties` | **Not scanned** — not tracked by OSV |
+| Leaflet 1.9.4 (CDN `<script>` in `frontend_web/index.html`) | unpkg | Outside dependency scanning; queried against OSV manually → 0 advisories |
+
+### Why the Android module graph is not scanned
+
+`frontend/android/settings.gradle.kts` resolves the Flutter Gradle plugin via `includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")`, where `flutter.sdk` comes from a `local.properties` that is not committed. Resolving the Gradle module graph therefore requires the Flutter SDK plus a Gradle wrapper, neither of which exists in the build environment, so no genuine Gradle lockfile can be produced here. Do not invent one — resolve it on a machine with the Flutter SDK (`flutter build apk --debug` populates the wrapper, then commit the resulting lockfile).
+
+### Known declared-artifact advisory
+
+- `org.jetbrains.kotlin:kotlin-gradle-plugin` **2.4.0** (declared in `frontend/android/settings.gradle.kts`)
+  - **GHSA-r937-wjx7-w2jp / CVE-2026-53914** — unsafe deserialization in the Kotlin Build Cache enabling code execution.
+  - CVSS 3.1: `AV:L/AC:H/PR:H/UI:N/S:C/C:H/I:L/A:L` — local attack vector, high privileges required; a build-cache tooling risk rather than a remote attack surface.
+  - Fixed only in `2.4.20-Beta1`, a pre-release. Not applied because a beta Android Gradle plugin cannot be build-verified in this environment; upgrade once a stable 2.4.20+ release exists and the Android build can be compiled and tested.
+- `com.android.tools.build:gradle` **9.1.0** — queried against OSV: 0 advisories.
