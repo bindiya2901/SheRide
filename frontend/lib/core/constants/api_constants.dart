@@ -1,14 +1,22 @@
 import 'package:flutter/foundation.dart';
 
 class ApiConstants {
-  // Use 10.0.2.2 for Android Emulator, localhost for Chrome/Windows Desktop
+  /// Build/run-time override so a Flutter build can target any deployment, e.g.
+  ///   flutter build web --dart-define=SHERIDE_API_BASE_URL=https://ujkdncunau.dev.ap-jt.com
+  ///   flutter run -d chrome --dart-define=SHERIDE_API_BASE_URL=http://127.0.0.1:8000
+  static const String _envBaseUrl = String.fromEnvironment('SHERIDE_API_BASE_URL');
+
+  // Defaults are local development targets only: Android emulator reaches the
+  // host through 10.0.2.2, everything else uses loopback.
   static String get baseUrl {
+    if (_envBaseUrl.isNotEmpty) {
+      return _envBaseUrl;
+    }
     if (kIsWeb) {
       return 'http://127.0.0.1:8000';
     }
-    // Android emulator loops back to host via 10.0.2.2
     if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://192.168.31.137:8000';
+      return 'http://10.0.2.2:8000';
     }
     return 'http://127.0.0.1:8000';
   }
