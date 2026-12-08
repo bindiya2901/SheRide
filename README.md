@@ -227,6 +227,18 @@ AppJet's managed OSV scan resolves and checks the dependency graphs below. Cover
 | Gradle distribution 9.3.1 | `frontend/android/gradle/wrapper/gradle-wrapper.properties` | **Not scanned** — not tracked by OSV |
 | Leaflet 1.9.4 (CDN `<script>` in `frontend_web/index.html`) | unpkg | Outside dependency scanning; queried against OSV manually → 0 advisories |
 
+### Declared Gradle-level artifacts — all advisory-checked
+
+Neither `frontend/android/app/build.gradle.kts` nor `frontend/android/build.gradle.kts` contains a `dependencies { }` block, so the repository declares no direct Maven dependencies of its own. The complete set of Maven coordinates named in the repo is the three plugins in `settings.gradle.kts`, each queried against OSV:
+
+| Plugin | Version | OSV result |
+| --- | --- | --- |
+| `com.android.application` (`com.android.tools.build:gradle`) | 9.1.0 | 0 advisories |
+| `org.jetbrains.kotlin.android` (`org.jetbrains.kotlin:kotlin-gradle-plugin`) | 2.4.0 | 1 advisory — see below |
+| `dev.flutter.flutter-plugin-loader` (marker + `dev.flutter:flutter_plugin_loader`) | 1.0.0 | 0 advisories |
+
+What therefore remains outside automated coverage is not a declared dependency list but the **transitive Maven artifacts contributed by Flutter plugins** (`firebase_auth`, `razorpay_flutter`, `geolocator`, …). Those coordinates only exist after a Gradle resolution, and the Flutter plugin versions themselves are already covered by the Pub scan of `pubspec.lock`.
+
 ### Why the Android module graph is not scanned
 
 `frontend/android/settings.gradle.kts` resolves the Flutter Gradle plugin via `includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")`, where `flutter.sdk` comes from a `local.properties` that is not committed. Resolving the Gradle module graph therefore requires the Flutter SDK plus a Gradle wrapper, neither of which exists in the build environment, so no genuine Gradle lockfile can be produced here. Do not invent one — resolve it on a machine with the Flutter SDK (`flutter build apk --debug` populates the wrapper, then commit the resulting lockfile).
