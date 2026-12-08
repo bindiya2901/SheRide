@@ -246,6 +246,11 @@ def seed_demo_data() -> Dict[str, Any]:
                 created["users"] += 1
 
         # Approved, online driver profile so ride requests are visible immediately.
+        # The driver must sit in the city the booking flow books in, because
+        # /api/v1/rides/available filters requests by distance (default 15 km).
+        # A driver seeded in another city never sees the demo rider's rides, even
+        # though the admin console still lists them as REQUESTED.
+        demo_driver_lat, demo_driver_lon = 12.9756, 77.6068  # MG Road, Bengaluru
         driver_user = users.get("driver")
         if driver_user is not None:
             driver = session.exec(select(Driver).where(Driver.user_id == driver_user.id)).first()
@@ -253,14 +258,24 @@ def seed_demo_data() -> Dict[str, Any]:
                 driver = Driver(
                     user_id=driver_user.id,
                     vehicle_type="sedan",
-                    vehicle_number="MH 12 SR 2901",
+                    vehicle_number="KA 05 SR 2901",
                     approved=True,
                     is_online=True,
-                    current_latitude=18.5204,
-                    current_longitude=73.8567,
+                    current_latitude=demo_driver_lat,
+                    current_longitude=demo_driver_lon,
                     rating_average=4.9,
                     total_rides=42,
                 )
+                session.add(driver)
+                session.commit()
+            elif (driver.current_latitude, driver.current_longitude) in (
+                (None, None),
+                (18.5204, 73.8567),  # legacy seed location (Pune)
+            ):
+                # Repair demo databases seeded before the location was aligned.
+                driver.current_latitude = demo_driver_lat
+                driver.current_longitude = demo_driver_lon
+                driver.is_online = True
                 session.add(driver)
                 session.commit()
                 created["drivers"] += 1
