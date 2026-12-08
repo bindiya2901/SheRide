@@ -17,7 +17,7 @@ from backend import seed
 from database import get_session
 from main import app
 from models import Driver, Ride, User
-from rides import haversine_distance_km
+from backend.rides import haversine_distance_km
 from security import get_current_user
 
 # MG Road, Bengaluru — the booking flow's default pickup (frontend_web/assets/app.js).
