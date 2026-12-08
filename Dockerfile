@@ -23,6 +23,9 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY backend ./backend
+# Root-level compatibility shims (security.py, models.py, database.py, ...) that
+# backend modules import directly.
+COPY *.py ./
 COPY frontend_web ./frontend_web
 
 RUN adduser -D -H -u 10001 sheride && chown -R sheride:sheride /app
