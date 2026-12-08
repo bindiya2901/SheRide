@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, select
 
 import models  # noqa: F401  (registers every table in SQLModel.metadata)
-import seed
+from backend import seed
 from database import get_session
 from main import app
 from models import Driver, Ride, User
