@@ -16,11 +16,12 @@ def override_get_session():
     with Session(engine) as session:
         yield session
 
-app.dependency_overrides[get_session] = override_get_session
 client = TestClient(app)
 
 @pytest.fixture(name="setup_db")
 def setup_db_fixture():
+    # Bind this module's engine per test so a sibling module's override cannot win.
+    app.dependency_overrides[get_session] = override_get_session
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
         user = User(id=1, full_name="Test User", email="test@example.com", phone="+911234567890")
@@ -42,6 +43,7 @@ def setup_db_fixture():
         session.commit()
     yield
     SQLModel.metadata.drop_all(engine)
+    app.dependency_overrides.pop(get_session, None)
 
 def generate_signature(payload: dict, secret: str) -> str:
     payload_str = json.dumps(payload, separators=(",", ":"))
