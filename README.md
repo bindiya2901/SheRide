@@ -10,7 +10,14 @@ SheRide is a cloud-native women-centric mobility ecosystem built with Flutter, M
 
 - **App URL**: https://ujkdncunau.dev.ap-jt.com
 - **Served web client**: `frontend_web/` — a dependency-free HTML/CSS/JS client that calls the real FastAPI API and is served by FastAPI at `/` (with SPA fallback).
-- **Flutter client sources**: `frontend/` (Web / Android / iOS). Configure the backend base URL in the Flutter client (see `frontend/lib/`) so it points at the deployed API.
+- **Flutter client sources**: `frontend/` (Web / Android / iOS). The API target is a compile-time define with local-dev defaults, so point it at the deployment when building:
+
+  ```bash
+  flutter build web --dart-define=SHERIDE_API_BASE_URL=https://ujkdncunau.dev.ap-jt.com
+  flutter build apk --dart-define=SHERIDE_API_BASE_URL=https://ujkdncunau.dev.ap-jt.com
+  ```
+
+  Without the define, `ApiConstants.baseUrl` falls back to `http://127.0.0.1:8000` (or `http://10.0.2.2:8000` on the Android emulator).
 - **Demo accounts** (seeded at startup, password `SheRide@2025`): `rider@sheride.app`, `driver@sheride.app`, `admin@sheride.app`.
 - **Storage**: uses `DATABASE_URL` (PostgreSQL) when provided, otherwise falls back to SQLite and re-seeds demo data on startup, so demo state resets on redeploy.
 - **Runtime**: FastAPI on port `8000` behind the AppJet proxy; `GET /health` reports readiness.
