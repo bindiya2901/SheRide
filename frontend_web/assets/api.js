@@ -1,0 +1,138 @@
+// SheRide API client — same-origin by default, token persisted in localStorage.
+const API_BASE = (window.SHERIDE_API_BASE || "").replace(/\/$/, "");
+const TOKEN_KEY = "sr_token";
+const RIDE_KEY = "sr_ride_id";
+
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token) {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export function storedRideId() {
+  const v = localStorage.getItem(RIDE_KEY);
+  return v ? Number(v) : null;
+}
+
+export function setStoredRideId(id) {
+  if (id) localStorage.setItem(RIDE_KEY, String(id));
+  else localStorage.removeItem(RIDE_KEY);
+}
+
+export class ApiError extends Error {
+  constructor(message, status, detail) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function request(path, { method = "GET", body, auth = true } = {}) {
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const token = getToken();
+  if (auth && token) headers.Authorization = `Bearer ${token}`;
+
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new ApiError("Cannot reach the SheRide server. Check your connection.", 0, String(err));
+  }
+
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { detail: text };
+    }
+  }
+
+  if (!res.ok) {
+    let detail = data && (data.detail ?? data.message);
+    if (Array.isArray(detail)) {
+      detail = detail.map((d) => d.msg || JSON.stringify(d)).join(", ");
+    }
+    if (res.status === 401 && getToken()) {
+      setToken(null);
+    }
+    throw new ApiError(detail || `Request failed (${res.status})`, res.status, detail);
+  }
+  return data;
+}
+
+export const api = {
+  // ---- auth ----
+  login: (email, password) =>
+    request("/api/v1/auth/login", { method: "POST", body: { email, password }, auth: false }),
+  register: (payload) =>
+    request("/api/v1/auth/register", { method: "POST", body: payload, auth: false }),
+  verifyRegistrationOtp: (email, otp_code) =>
+    request("/api/v1/auth/verify-registration-otp", {
+      method: "POST",
+      body: { email, otp_code },
+      auth: false,
+    }),
+  me: () => request("/api/v1/auth/me"),
+  updateProfile: (payload) => request("/api/v1/auth/profile", { method: "PUT", body: payload }),
+
+  // ---- rides ----
+  estimateFare: (payload) => request("/api/v1/rides/estimate-fare", { method: "POST", body: payload }),
+  createRide: (payload) => request("/api/v1/rides/", { method: "POST", body: payload }),
+  getRide: (id) => request(`/api/v1/rides/${id}`),
+  cancelRide: (id, reason) =>
+    request(`/api/v1/rides/${id}/cancel`, { method: "POST", body: { reason: reason || "Cancelled by rider" } }),
+  arriveRide: (id) => request(`/api/v1/rides/${id}/arrived`, { method: "POST" }),
+  verifyRideOtp: (id, otp_code) =>
+    request(`/api/v1/rides/${id}/verify-otp`, { method: "POST", body: { otp_code } }),
+  completeRide: (id) => request(`/api/v1/rides/${id}/complete`, { method: "POST" }),
+  pushLocation: (id, payload) => request(`/api/v1/rides/${id}/location`, { method: "POST", body: payload }),
+  approveRouteChange: (id, approved, notes) =>
+    request(`/api/v1/rides/${id}/approve-route-change`, {
+      method: "POST",
+      body: { approved, notes: notes || null },
+    }),
+  requestRouteChange: (id, payload) =>
+    request(`/api/v1/rides/${id}/request-route-change`, { method: "POST", body: payload }),
+  availableRides: () => request("/api/v1/rides/available"),
+  acceptRide: (id) => request(`/api/v1/rides/${id}/accept`, { method: "POST" }),
+
+  // ---- drivers ----
+  driverProfile: () => request("/api/v1/drivers/me"),
+  toggleOnline: (is_online, latitude, longitude) =>
+    request("/api/v1/drivers/toggle-online", {
+      method: "POST",
+      body: { is_online, latitude: latitude ?? null, longitude: longitude ?? null },
+    }),
+  applyDriver: (payload) => request("/api/v1/drivers/apply", { method: "POST", body: payload }),
+
+  // ---- admin ----
+  adminMetrics: () => request("/api/v1/admin/metrics"),
+  adminActiveRides: () => request("/api/v1/admin/active-rides"),
+  adminAuditLogs: () => request("/api/v1/admin/audit-logs"),
+
+  // ---- safety ----
+  sosHistory: () => request("/api/v1/safety/sos/history"),
+  triggerSos: (payload) => request("/api/v1/safety/sos/trigger", { method: "POST", body: payload }),
+  emergencyContacts: () => request("/api/v1/safety/contacts"),
+
+  // ---- community & education ----
+  tribes: () => request("/api/v1/community/tribes"),
+  posts: () => request("/api/v1/community/posts"),
+  createPost: (payload) => request("/api/v1/community/posts", { method: "POST", body: payload }),
+  lessons: () => request("/api/v1/education/lessons"),
+  sheFixArticles: () => request("/api/v1/education/shefix/articles"),
+
+  // ---- payments ----
+  createPaymentOrder: (payload) =>
+    request("/api/v1/payments/create-order", { method: "POST", body: payload }),
+};
