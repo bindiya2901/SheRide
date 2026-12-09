@@ -28,6 +28,73 @@ class RespondCheckinRequest(BaseModel):
     response: str = Field(description="'IM_SAFE' or 'NEED_HELP'")
 
 
+def score_monitoring(
+    route_deviation_km: float,
+    stop_duration_seconds: int,
+    excess_duration_seconds: int,
+) -> dict:
+    """R = wd*Dn + ws*Sn + wt*Tn with each signal normalized to 0..1.
+
+    Shared by the explicit ``/evaluate`` endpoint and the live location feed so a
+    trip cannot score differently depending on who triggered the check.
+    """
+    dn = min(max(route_deviation_km / 2.0, 0.0), 1.0)
+    sn = min(max(stop_duration_seconds / 600.0, 0.0), 1.0)
+    tn = min(max(excess_duration_seconds / 900.0, 0.0), 1.0)
+
+    r_score = round(
+        (WEIGHT_ROUTE_DEV * dn) + (WEIGHT_STOP_DURATION * sn) + (WEIGHT_EXCESS_DURATION * tn),
+        3,
+    )
+
+    # Prototype heuristic: not a predictive safety model, accounts for normal stops
+    event_type = "NORMAL_MONITORING"
+    checkin_required = False
+    if r_score >= 0.70:
+        event_type = "CRITICAL_ANOMALY"
+        checkin_required = True
+    elif r_score >= 0.40:
+        event_type = "CHECKIN_REQUIRED"
+        checkin_required = True
+
+    return {
+        "monitoring_score": r_score,
+        "normalized_deviation": round(dn, 3),
+        "normalized_stop": round(sn, 3),
+        "normalized_duration": round(tn, 3),
+        "event_type": event_type,
+        "checkin_required": checkin_required,
+    }
+
+
+def record_guardian_event(
+    session: Session,
+    ride: Ride,
+    *,
+    route_deviation_km: float,
+    stop_duration_seconds: int,
+    excess_duration_seconds: int,
+) -> TripGuardianEvent:
+    """Score the trip and persist the guardian observation."""
+    scored = score_monitoring(route_deviation_km, stop_duration_seconds, excess_duration_seconds)
+    event = TripGuardianEvent(
+        ride_id=ride.id,
+        monitoring_score=scored["monitoring_score"],
+        route_deviation_km=route_deviation_km,
+        normalized_deviation=scored["normalized_deviation"],
+        stop_duration_seconds=stop_duration_seconds,
+        normalized_stop=scored["normalized_stop"],
+        excess_duration_seconds=excess_duration_seconds,
+        normalized_duration=scored["normalized_duration"],
+        event_type=scored["event_type"],
+        user_response="PENDING" if scored["checkin_required"] else "NOT_NEEDED",
+    )
+    session.add(event)
+    session.commit()
+    session.refresh(event)
+    return event
+
+
 @router.post("/evaluate")
 async def evaluate_trip_safety(
     request: EvaluateMonitoringRequest,
@@ -38,47 +105,19 @@ async def evaluate_trip_safety(
     if not ride:
         raise HTTPException(status_code=404, detail="Ride not found")
 
-    # 1. Normalize inputs between 0.0 and 1.0
-    # Dn: deviation up to 2.0 km = 1.0
-    dn = min(max(request.route_deviation_km / 2.0, 0.0), 1.0)
-    # Sn: unexpected stoppage up to 600s (10 mins) = 1.0
-    sn = min(max(request.stop_duration_seconds / 600.0, 0.0), 1.0)
-    # Tn: excess trip duration up to 900s (15 mins) = 1.0
-    tn = min(max(request.excess_duration_seconds / 900.0, 0.0), 1.0)
-
-    # 2. Calculate monitoring score: R = wd*Dn + ws*Sn + wt*Tn
-    r_score = round(
-        (WEIGHT_ROUTE_DEV * dn) + (WEIGHT_STOP_DURATION * sn) + (WEIGHT_EXCESS_DURATION * tn),
-        3
-    )
-
-    # Determine status & event type
-    # Prototype heuristic: not a predictive safety model, accounts for normal stops
-    event_type = "NORMAL_MONITORING"
-    checkin_required = False
-
-    if r_score >= 0.70:
-        event_type = "CRITICAL_ANOMALY"
-        checkin_required = True
-    elif r_score >= 0.40:
-        event_type = "CHECKIN_REQUIRED"
-        checkin_required = True
-
-    event = TripGuardianEvent(
-        ride_id=ride.id,
-        monitoring_score=r_score,
+    event = record_guardian_event(
+        session,
+        ride,
         route_deviation_km=request.route_deviation_km,
-        normalized_deviation=round(dn, 3),
         stop_duration_seconds=request.stop_duration_seconds,
-        normalized_stop=round(sn, 3),
         excess_duration_seconds=request.excess_duration_seconds,
-        normalized_duration=round(tn, 3),
-        event_type=event_type,
-        user_response="PENDING" if checkin_required else "NOT_NEEDED",
     )
-    session.add(event)
-    session.commit()
-    session.refresh(event)
+    r_score = event.monitoring_score
+    dn = event.normalized_deviation
+    sn = event.normalized_stop
+    tn = event.normalized_duration
+    event_type = event.event_type
+    checkin_required = event.user_response == "PENDING"
 
     if checkin_required:
         await realtime_manager.broadcast_to_ride(
