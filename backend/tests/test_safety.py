@@ -68,7 +68,7 @@ def test_emergency_contact_add_list_and_remove(seeded):
         json={"name": "Anita Sharma", "relationship": "Mother", "phone_number": "9876500011"},
     )
     assert created.status_code == 201, created.text
-    contact_id = created.json()["id"]
+    contact_id = created.json()["contact"]["id"]
 
     listed = client.get("/api/v1/safety/emergency-contacts")
     assert listed.status_code == 200, listed.text
