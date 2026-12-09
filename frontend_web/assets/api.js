@@ -123,8 +123,25 @@ export const api = {
 
   // ---- safety ----
   sosHistory: () => request("/api/v1/safety/sos/history"),
-  triggerSos: (payload) => request("/api/v1/safety/sos/trigger", { method: "POST", body: payload }),
-  emergencyContacts: () => request("/api/v1/safety/contacts"),
+  triggerSos: (payload) => request("/api/v1/safety/sos", { method: "POST", body: payload }),
+  resolveSos: (eventId, notes) =>
+    request(`/api/v1/safety/sos/${eventId}/resolve`, {
+      method: "POST",
+      body: { resolution_notes: notes },
+    }),
+  emergencyContacts: () => request("/api/v1/safety/emergency-contacts"),
+  addEmergencyContact: (payload) =>
+    request("/api/v1/safety/emergency-contacts", { method: "POST", body: payload }),
+  removeEmergencyContact: (id) =>
+    request(`/api/v1/safety/emergency-contacts/${id}`, { method: "DELETE" }),
+  guardianEvaluate: (payload) =>
+    request("/api/v1/safety/trip-guardian/evaluate", { method: "POST", body: payload }),
+  guardianRespond: (eventId, response) =>
+    request(`/api/v1/safety/trip-guardian/${eventId}/respond`, {
+      method: "POST",
+      body: { response },
+    }),
+  guardianHistory: (rideId) => request(`/api/v1/safety/trip-guardian/${rideId}/history`),
 
   // ---- community & education ----
   tribes: () => request("/api/v1/community/tribes"),
