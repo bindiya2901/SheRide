@@ -1135,33 +1135,42 @@ function openPolice() {
 
 async function openContacts() {
   openModal(`<h2 style="margin-top:0">Emergency contacts</h2><p class="muted">Loading…</p>`);
+  let list = [];
+  let loadFailed = false;
   try {
     const contacts = await api.emergencyContacts();
-    const list = Array.isArray(contacts) ? contacts : contacts?.contacts || [];
-    openModal(`
-      <h2 style="margin-top:0">Emergency contacts</h2>
-      ${
-        list.length
-          ? list
-              .map(
-                (c) =>
-                  `<div class="list-item"><div><strong>${esc(c.name || "Contact")}</strong><div class="muted">${esc(
-                    c.phone || ""
-                  )}</div></div><span class="badge teal">${esc(c.relationship || "trusted")}</span></div>`
-              )
-              .join("")
-          : `<p class="muted">No emergency contacts saved yet.</p>`
-      }
-      <div style="height:12px"></div>
-      <button class="btn-ghost btn-sm" data-act="close-modal">Close</button>
-    `);
+    list = Array.isArray(contacts) ? contacts : contacts?.contacts || [];
   } catch {
-    openModal(`
-      <h2 style="margin-top:0">Emergency contacts</h2>
-      <p class="muted">Could not load contacts right now.</p>
-      <button class="btn-ghost btn-sm" data-act="close-modal">Close</button>
-    `);
+    loadFailed = true;
   }
+  openModal(`
+    <h2 style="margin-top:0">Emergency contacts</h2>
+    <p class="muted">They are alerted the moment you send an SOS.</p>
+    ${
+      loadFailed
+        ? `<p class="muted">Could not load saved contacts right now — you can still add one.</p>`
+        : list.length
+        ? list
+            .map(
+              (c) =>
+                `<div class="list-item"><div><strong>${esc(c.name || "Contact")}</strong><div class="muted">${esc(
+                  c.phone_number || ""
+                )}</div></div><span class="badge teal">${esc(c.relationship || "trusted")}</span><button class="btn-ghost btn-sm" data-act="contact-remove" data-id="${
+                  c.id
+                }">Remove</button></div>`
+            )
+            .join("")
+        : `<p class="muted">No emergency contacts saved yet.</p>`
+    }
+    <div style="height:12px"></div>
+    <input id="ec-name" placeholder="Name" />
+    <input id="ec-relationship" placeholder="Relationship (e.g. Mother)" />
+    <input id="ec-phone" placeholder="Phone number" inputmode="tel" />
+    <div class="row" style="margin-top:12px">
+      <button class="btn-primary btn-sm" data-act="contact-add">Add contact</button>
+      <button class="btn-ghost btn-sm" data-act="close-modal">Close</button>
+    </div>
+  `);
 }
 
 function shareTrip(id) {
@@ -1256,6 +1265,29 @@ const clickActions = {
   },
   police: () => openPolice(),
   contacts: () => openContacts(),
+  "contact-add": async () => {
+    const name = ($("#ec-name")?.value || "").trim();
+    const relationship = ($("#ec-relationship")?.value || "").trim() || "Guardian / Family";
+    const phone = ($("#ec-phone")?.value || "").trim();
+    if (name.length < 2) return toast("Enter the contact's name.", true);
+    if (phone.length < 10) return toast("Enter a 10-digit phone number.", true);
+    try {
+      await api.addEmergencyContact({ name, relationship, phone_number: phone });
+      toast("Emergency contact saved.");
+      await openContacts();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Could not save the contact.", true);
+    }
+  },
+  "contact-remove": async (el) => {
+    try {
+      await api.removeEmergencyContact(Number(el.dataset.id));
+      toast("Emergency contact removed.");
+      await openContacts();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.message : "Could not remove the contact.", true);
+    }
+  },
   "become-driver": () => {
     toast("Switch to a driver account or apply from the driver dashboard.");
     renderLearn();
