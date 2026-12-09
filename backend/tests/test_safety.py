@@ -256,6 +256,51 @@ def test_guardian_need_help_escalates_to_an_emergency_event(seeded):
     assert escalated[0]["status"] == "TRIGGERED"
 
 
+def test_live_trip_deviation_reaches_the_rider_as_a_checkin(seeded):
+    """A driver going off-route during a trip must produce a rider check-in.
+
+    Before this hook the deviation was only logged/broadcast, so the "continuous
+    monitoring" promise never surfaced anywhere the rider could answer it.
+    """
+    rider = _user("rider@sheride.app")
+    driver_user = _user("driver@sheride.app")
+    client = TestClient(app)
+
+    ride_id = _book_ride(client, rider)
+    _as(driver_user)
+    assert client.post(f"/api/v1/rides/{ride_id}/accept").status_code == 200
+    assert client.post(f"/api/v1/rides/{ride_id}/arrived").status_code == 200
+
+    _as(rider)
+    otp_code = client.get(f"/api/v1/rides/{ride_id}").json()["otp_code"]
+    _as(driver_user)
+    started = client.post(f"/api/v1/rides/{ride_id}/verify-otp", json={"otp_code": str(otp_code)})
+    assert started.status_code == 200, started.text
+    assert started.json()["status"] == "IN_PROGRESS"
+
+    # Far off the pickup -> destination line: roughly 13 km of extra distance.
+    off_route = client.post(
+        f"/api/v1/rides/{ride_id}/location",
+        json={"latitude": 12.88, "longitude": 77.50, "speed": 22.0},
+    )
+    assert off_route.status_code == 200, off_route.text
+
+    events = _guardian_events(client, ride_id)
+    pending = [e for e in events if e["user_response"] == "PENDING"]
+    assert pending, f"off-route trip produced no rider check-in: {events}"
+    assert pending[0]["event_type"] in ("CHECKIN_REQUIRED", "CRITICAL_ANOMALY")
+    assert pending[0]["monitoring_score"] >= 0.40
+
+    # The rider answers it, and the alert stops being pending.
+    answered = client.post(
+        f"/api/v1/safety/trip-guardian/{pending[0]['id']}/respond", json={"response": "IM_SAFE"}
+    )
+    assert answered.status_code == 200, answered.text
+    assert [e["user_response"] for e in _guardian_events(client, ride_id) if e["id"] == pending[0]["id"]] == [
+        "IM_SAFE"
+    ]
+
+
 def test_route_change_needs_the_assigned_driver_and_rider_approval(seeded):
     rider = _user("rider@sheride.app")
     driver_user = _user("driver@sheride.app")
