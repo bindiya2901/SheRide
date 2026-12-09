@@ -205,3 +205,59 @@ def test_expired_pin_is_rejected(seeded):
         f"an expired PIN was accepted: {response.status_code} {response.text}"
     )
     assert "expired" in response.text.lower()
+
+
+def test_active_ride_endpoint_returns_the_running_trip_to_both_sides(seeded):
+    """The client resumes a trip after a reload, so both roles must find it.
+
+    The rider's PIN comes back on this endpoint (it is the same ride they can
+    already open), but the driver must still never receive it in plaintext.
+    """
+    rider = _user("rider@sheride.app")
+    driver_user = _user("driver@sheride.app")
+    client = TestClient(app)
+
+    ride_id = _book_ride(client, rider)
+
+    _as(rider)
+    rider_view = client.get("/api/v1/rides/active")
+    assert rider_view.status_code == 200, rider_view.text
+    rider_body = rider_view.json()
+    assert rider_body["id"] == ride_id
+    assert rider_body["status"] == "REQUESTED"
+    assert rider_body["otp_code"] is None, "no PIN exists before a driver accepts"
+
+    _as(driver_user)
+    assert client.get("/api/v1/rides/active").status_code == 404, (
+        "an unassigned driver has no active trip to resume"
+    )
+
+    accept = client.post(f"/api/v1/rides/{ride_id}/accept")
+    assert accept.status_code == 200, accept.text
+
+    driver_view = client.get("/api/v1/rides/active")
+    assert driver_view.status_code == 200, driver_view.text
+    driver_body = driver_view.json()
+    assert driver_body["id"] == ride_id
+    assert driver_body["status"] == "DRIVER_ASSIGNED"
+    assert driver_body["otp_code"] is None, "the driver must not see the rider's PIN"
+
+    _as(rider)
+    rider_after = client.get("/api/v1/rides/active").json()
+    assert rider_after["id"] == ride_id
+    assert rider_after["otp_code"] and len(str(rider_after["otp_code"])) == 4
+
+
+def test_active_ride_is_scoped_to_the_caller(seeded):
+    """A resume lookup must never hand someone else's trip to another account."""
+    rider = _user("rider@sheride.app")
+    admin = _user("admin@sheride.app")
+    client = TestClient(app)
+
+    ride_id = _book_ride(client, rider)
+    _as(rider)
+    assert client.get("/api/v1/rides/active").json()["id"] == ride_id
+
+    # The admin console has no personal trip, so it must not adopt the rider's.
+    _as(admin)
+    assert client.get("/api/v1/rides/active").status_code == 404
