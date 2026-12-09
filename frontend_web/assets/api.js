@@ -108,6 +108,7 @@ export const api = {
 
   // ---- drivers ----
   driverProfile: () => request("/api/v1/drivers/me"),
+  activeRide: () => request("/api/v1/rides/active"),
   toggleOnline: (is_online, latitude, longitude) =>
     request("/api/v1/drivers/toggle-online", {
       method: "POST",
