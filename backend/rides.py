@@ -390,12 +390,35 @@ async def verify_ride_otp(
     if not ride:
         raise HTTPException(status_code=404, detail="Ride not found.")
 
+    driver = session.exec(select(Driver).where(Driver.user_id == current_user.id)).first()
+    if not driver or ride.driver_id != driver.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the assigned driver can verify the ride OTP.",
+        )
+
+    if ride.status not in ("DRIVER_ASSIGNED", "DRIVER_ARRIVED"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Ride OTP cannot be verified while the ride is {ride.status}.",
+        )
+
     otp_rec = session.exec(select(RideOTP).where(RideOTP.ride_id == ride.id)).first()
     if not otp_rec:
         raise HTTPException(status_code=404, detail="OTP record not found for this ride.")
 
     if otp_rec.verified:
         raise HTTPException(status_code=400, detail="OTP already verified.")
+
+    expires_at = otp_rec.expires_at
+    if expires_at is not None:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at < datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=400,
+                detail="Ride OTP has expired. Ask the rider for a fresh PIN.",
+            )
 
     if otp_rec.otp_code != request.otp_code.strip():
         otp_rec.attempts += 1
@@ -439,6 +462,14 @@ async def complete_ride(
     ride = session.get(Ride, ride_id)
     if not ride:
         raise HTTPException(status_code=404, detail="Ride not found.")
+
+    driver = session.exec(select(Driver).where(Driver.user_id == current_user.id)).first()
+    is_assigned_driver = driver is not None and ride.driver_id == driver.id
+    if not (is_assigned_driver or current_user.role == "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the assigned driver can complete this ride.",
+        )
 
     if ride.status != "IN_PROGRESS":
         raise HTTPException(status_code=400, detail="Ride is not in progress.")
