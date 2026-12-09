@@ -610,6 +610,51 @@ async def update_ride_location(
                 },
             )
 
+        # 3b. Feed Trip Guardian from the live trip: an off-route sample must
+        # reach the rider as a check-in, not just a log line.
+        try:
+            from .trip_guardian import record_guardian_event, score_monitoring
+            from .models import TripGuardianEvent
+        except ImportError:
+            from trip_guardian import record_guardian_event, score_monitoring
+            from models import TripGuardianEvent
+
+        pending = session.exec(
+            select(TripGuardianEvent).where(
+                TripGuardianEvent.ride_id == ride.id,
+                TripGuardianEvent.user_response == "PENDING",
+            )
+        ).first()
+        deviation_km = round(max(0.0, direct_to_dest - orig_direct), 3)
+        excess_seconds = 0
+        if ride.started_at and ride.estimated_duration_mins:
+            started = ride.started_at
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=timezone.utc)
+            elapsed = (datetime.now(timezone.utc) - started).total_seconds()
+            excess_seconds = int(max(0.0, elapsed - ride.estimated_duration_mins * 60))
+
+        if pending is None:
+            scored = score_monitoring(deviation_km, 0, excess_seconds)
+            if scored["checkin_required"]:
+                event = record_guardian_event(
+                    session,
+                    ride,
+                    route_deviation_km=deviation_km,
+                    stop_duration_seconds=0,
+                    excess_duration_seconds=excess_seconds,
+                )
+                await realtime_manager.broadcast_to_ride(
+                    ride_id=ride.id,
+                    event_type="TRIP_GUARDIAN_ALERT",
+                    data={
+                        "event_id": event.id,
+                        "score": event.monitoring_score,
+                        "event_type": event.event_type,
+                        "message": "Trip Guardian detected route deviation or unexpected stop. Please confirm you are safe.",
+                    },
+                )
+
     # 4. Broadcast to rider via WebSocket
     await realtime_manager.broadcast_to_ride(
         ride_id=ride.id,
