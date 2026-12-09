@@ -40,6 +40,10 @@ def override_get_session():
 @pytest.fixture(name="seeded")
 def seeded_fixture(monkeypatch):
     app.dependency_overrides[get_session] = override_get_session
+    # The in-memory engine is shared by the module, so tables and rows would
+    # otherwise leak between tests (an accepted ride from one test showed up as
+    # another driver's "active trip"). Reset to the same seed for every test.
+    SQLModel.metadata.drop_all(engine)
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr(seed, "engine", engine)
     seed.seed_demo_data()
