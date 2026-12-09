@@ -150,3 +150,150 @@ def test_sos_history_and_resolve_are_scoped_to_the_owner(seeded):
 def _has_user(email: str) -> bool:
     with Session(engine) as session:
         return session.exec(select(User).where(User.email == email)).first() is not None
+
+
+def _book_ride(client: TestClient, rider: User) -> int:
+    _as(rider)
+    response = client.post(
+        "/api/v1/rides/",
+        json={
+            "pickup_address": "MG Road, Bengaluru",
+            "destination_address": "Indiranagar, Bengaluru",
+            "pickup_latitude": 12.9756,
+            "pickup_longitude": 77.6068,
+            "destination_latitude": 12.9719,
+            "destination_longitude": 77.6412,
+            "vehicle_type": "sedan",
+            "selected_route_preference": "safe_short",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["ride_id"]
+
+
+def _guardian_events(client: TestClient, ride_id: int) -> list:
+    _as(_user("rider@sheride.app"))
+    response = client.get(f"/api/v1/safety/trip-guardian/{ride_id}/history")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_guardian_score_crosses_the_documented_thresholds(seeded):
+    """R = 0.5*Dn + 0.3*Sn + 0.2*Tn with check-ins at 0.40 and criticals at 0.70."""
+    rider = _user("rider@sheride.app")
+    client = TestClient(app)
+    ride_id = _book_ride(client, rider)
+
+    quiet = client.post(
+        "/api/v1/safety/trip-guardian/evaluate",
+        json={"ride_id": ride_id, "route_deviation_km": 0.1, "stop_duration_seconds": 30,
+              "excess_duration_seconds": 20},
+    )
+    assert quiet.status_code == 200, quiet.text
+    quiet_body = quiet.json()
+    assert quiet_body["monitoring_score"] < 0.40
+    assert quiet_body["checkin_required"] is False
+    assert quiet_body["event_type"] == "NORMAL_MONITORING"
+
+    # 1.0 km off route plus a 6 minute stop and 6 excess minutes: 0.25+0.30+0.13.
+    warn = client.post(
+        "/api/v1/safety/trip-guardian/evaluate",
+        json={"ride_id": ride_id, "route_deviation_km": 1.0, "stop_duration_seconds": 360,
+              "excess_duration_seconds": 360},
+    )
+    assert warn.status_code == 200, warn.text
+    warn_body = warn.json()
+    assert 0.40 <= warn_body["monitoring_score"] < 0.70, warn_body
+    assert warn_body["checkin_required"] is True
+    assert warn_body["event_type"] == "CHECKIN_REQUIRED"
+
+    critical = client.post(
+        "/api/v1/safety/trip-guardian/evaluate",
+        json={"ride_id": ride_id, "route_deviation_km": 2.0, "stop_duration_seconds": 600,
+              "excess_duration_seconds": 900},
+    )
+    assert critical.status_code == 200, critical.text
+    assert critical.json()["monitoring_score"] >= 0.70
+    assert critical.json()["event_type"] == "CRITICAL_ANOMALY"
+
+    assert len(_guardian_events(client, ride_id)) == 3
+
+
+def test_guardian_need_help_escalates_to_an_emergency_event(seeded):
+    rider = _user("rider@sheride.app")
+    driver_user = _user("driver@sheride.app")
+    client = TestClient(app)
+    ride_id = _book_ride(client, rider)
+
+    client.post(
+        "/api/v1/safety/trip-guardian/evaluate",
+        json={"ride_id": ride_id, "route_deviation_km": 2.0, "stop_duration_seconds": 600,
+              "excess_duration_seconds": 900},
+    )
+    event_id = _guardian_events(client, ride_id)[0]["id"]
+
+    # The driver must not answer the rider's own safety check-in.
+    _as(driver_user)
+    assert client.post(
+        f"/api/v1/safety/trip-guardian/{event_id}/respond", json={"response": "IM_SAFE"}
+    ).status_code == 403
+
+    _as(rider)
+    assert client.post(
+        f"/api/v1/safety/trip-guardian/{event_id}/respond", json={"response": "MAYBE"}
+    ).status_code == 400
+
+    help_ = client.post(
+        f"/api/v1/safety/trip-guardian/{event_id}/respond", json={"response": "NEED_HELP"}
+    )
+    assert help_.status_code == 200, help_.text
+    assert help_.json()["user_response"] == "NEED_HELP"
+
+    # "Need help" must create a real emergency event, not just a flag.
+    history = client.get("/api/v1/safety/sos/history").json()
+    escalated = [e for e in history if e["event_type"] == "TRIP_GUARDIAN_ESCALATION"]
+    assert escalated, f"no escalation recorded: {history}"
+    assert escalated[0]["status"] == "TRIGGERED"
+
+
+def test_route_change_needs_the_assigned_driver_and_rider_approval(seeded):
+    rider = _user("rider@sheride.app")
+    driver_user = _user("driver@sheride.app")
+    client = TestClient(app)
+
+    ride_id = _book_ride(client, rider)
+
+    # Nobody is assigned yet, so no detour can be requested.
+    _as(driver_user)
+    assert client.post(
+        f"/api/v1/rides/{ride_id}/request-route-change",
+        json={"reason": "Traffic", "new_route_polyline": "abc", "estimated_extra_km": 1.2},
+    ).status_code == 403
+
+    accept = client.post(f"/api/v1/rides/{ride_id}/accept")
+    assert accept.status_code == 200, accept.text
+
+    requested = client.post(
+        f"/api/v1/rides/{ride_id}/request-route-change",
+        json={"reason": "Road closed", "new_route_polyline": "abc", "estimated_extra_km": 1.2},
+    )
+    assert requested.status_code == 200, requested.text
+    assert requested.json()["status"] == "PENDING_RIDER_APPROVAL"
+
+    # Only the rider decides.
+    assert client.post(
+        f"/api/v1/rides/{ride_id}/approve-route-change",
+        json={"approved": True, "notes": "driver attempt"},
+    ).status_code == 403
+
+    _as(rider)
+    approved = client.post(
+        f"/api/v1/rides/{ride_id}/approve-route-change",
+        json={"approved": True, "notes": "Fine, please take the detour"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["approved"] is True
+
+    detail = client.get(f"/api/v1/rides/{ride_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["route_change_approved_by_rider"] is True
