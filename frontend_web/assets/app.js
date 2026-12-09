@@ -528,6 +528,18 @@ async function loadRide(rideId, full) {
     return renderHome();
   }
   state.ride = ride;
+  state.guardian = null;
+  if (state.user?.role === "rider" && ACTIVE_STATUSES.includes(ride.status)) {
+    try {
+      const events = await api.guardianHistory(ride.id);
+      const pending = (Array.isArray(events) ? events : []).filter(
+        (e) => e.user_response === "PENDING"
+      );
+      state.guardian = pending.length ? pending[pending.length - 1] : null;
+    } catch {
+      state.guardian = null;
+    }
+  }
   if (!ACTIVE_STATUSES.includes(ride.status)) {
     stopPolling();
     if (ride.status === "COMPLETED") setStoredRideId(null);
@@ -577,6 +589,23 @@ async function loadRide(rideId, full) {
                <div class="row" style="margin-top:10px">
                  <button class="btn-teal btn-sm" data-act="detour" data-approved="1">Approve detour</button>
                  <button class="btn-danger btn-sm" data-act="detour" data-approved="0">Reject</button>
+               </div>
+             </div>`
+          : ""
+      }
+
+      ${
+        state.guardian
+          ? `<div class="banner danger">
+               <strong>Trip Guardian check-in</strong>
+               <p class="muted">${
+                 state.guardian.event_type === "CRITICAL_ANOMALY"
+                   ? "We detected a serious route anomaly on this trip."
+                   : "We noticed a route deviation or unexpected stop."
+               } Please confirm you are safe.</p>
+               <div class="row" style="margin-top:10px">
+                 <button class="btn-teal btn-sm" data-act="guardian-safe">I'm safe</button>
+                 <button class="btn-danger btn-sm" data-act="guardian-help">Need help</button>
                </div>
              </div>`
           : ""
@@ -1230,6 +1259,28 @@ const clickActions = {
       setStoredRideId(null);
       toast("Ride cancelled.");
       renderHome();
+    } catch (err) {
+      handleError(err);
+    }
+  },
+  "guardian-safe": async () => {
+    if (!state.guardian) return;
+    try {
+      await api.guardianRespond(state.guardian.id, "IM_SAFE");
+      state.guardian = null;
+      toast("Thanks — Trip Guardian recorded that you're safe.");
+      loadRide(state.ride.id, true);
+    } catch (err) {
+      handleError(err);
+    }
+  },
+  "guardian-help": async () => {
+    if (!state.guardian) return;
+    try {
+      await api.guardianRespond(state.guardian.id, "NEED_HELP");
+      state.guardian = null;
+      toast("Help requested. Your emergency contacts and the safety desk have been alerted.", true);
+      loadRide(state.ride.id, true);
     } catch (err) {
       handleError(err);
     }
