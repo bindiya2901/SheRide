@@ -690,6 +690,68 @@ async def approve_route_change(
     }
 
 
+ACTIVE_RIDE_STATUSES = (
+    "REQUESTED",
+    "DRIVER_ASSIGNED",
+    "DRIVER_ARRIVING",
+    "DRIVER_ARRIVED",
+    "OTP_VERIFIED",
+    "IN_PROGRESS",
+)
+
+
+@router.get("/active")
+def get_my_active_ride(
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Return the caller's current trip so the client can resume it.
+
+    The browser only caches the ride id as a convenience. After a reload, a new
+    device or a role switch that cache is gone, so the client asks the server
+    instead. Riders get their newest active ride, drivers the trip assigned to
+    them. Declared before /{ride_id} so the literal path is not parsed as an id.
+    """
+    stmt = select(Ride).where(Ride.status.in_(ACTIVE_RIDE_STATUSES))
+    if current_user.role == "rider":
+        stmt = stmt.where(Ride.rider_id == current_user.id)
+    elif current_user.role == "driver":
+        driver = session.exec(
+            select(Driver).where(Driver.user_id == current_user.id)
+        ).first()
+        if not driver:
+            raise HTTPException(status_code=404, detail="No active ride.")
+        stmt = stmt.where(Ride.driver_id == driver.id)
+    else:
+        raise HTTPException(status_code=404, detail="No active ride.")
+
+    ride = session.exec(stmt.order_by(Ride.created_at.desc(), Ride.id.desc())).first()
+    if not ride:
+        raise HTTPException(status_code=404, detail="No active ride.")
+
+    # Same rule as GET /{ride_id}: only the rider (or admin) sees the PIN.
+    otp_code = None
+    if current_user.role in ("rider", "admin"):
+        otp_rec = session.exec(
+            select(RideOTP).where(RideOTP.ride_id == ride.id)
+        ).first()
+        if otp_rec:
+            otp_code = otp_rec.otp_code
+
+    return {
+        "id": ride.id,
+        "status": ride.status,
+        "pickup_address": ride.pickup_address,
+        "destination_address": ride.destination_address,
+        "vehicle_type": ride.vehicle_type,
+        "estimated_fare": ride.estimated_fare,
+        "final_fare": ride.final_fare,
+        "driver_id": ride.driver_id,
+        "otp_code": otp_code,
+        "created_at": ride.created_at,
+    }
+
+
 @router.get("/{ride_id}")
 def get_ride_details(
     ride_id: int,
