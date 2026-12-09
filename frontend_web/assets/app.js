@@ -346,10 +346,18 @@ async function renderHome() {
 async function refreshActiveRideBanner() {
   const slot = $("#active-slot");
   if (!slot) return;
-  const id = storedRideId();
+  let id = storedRideId();
   if (!id) {
-    slot.innerHTML = "";
-    return;
+    // The cached id is only a convenience: after a reload, a new device or a
+    // role switch it is gone, so ask the server which trip is still running.
+    try {
+      const live = await api.activeRide();
+      id = live.id;
+      setStoredRideId(id);
+    } catch {
+      slot.innerHTML = "";
+      return;
+    }
   }
   try {
     const ride = await api.getRide(id);
@@ -655,6 +663,15 @@ async function renderDriver() {
   const drv = profile.driver;
   const approved = drv && drv.approved;
 
+  // A driver who reloads or signs in on another device must be able to get back
+  // into an assigned trip instead of losing it.
+  let active = null;
+  try {
+    active = await api.activeRide();
+  } catch {
+    active = null;
+  }
+
   mount(`
     ${topbar("Driver", `<button class="btn-ghost btn-sm" data-act="logout">Logout</button>`)}
     <div class="page">
@@ -684,6 +701,21 @@ async function renderDriver() {
           approved ? (drv.is_online ? "Online" : "Offline") : "Pending"
         }</div></div>
       </div>
+
+      ${
+        active
+          ? `<div class="card" style="margin-top:16px;border-color:var(--primary-rose)">
+               <div class="row between">
+                 <div>
+                   <span class="badge red">Active trip</span>
+                   <h3 style="margin-top:8px">${esc(active.pickup_address)} → ${esc(active.destination_address)}</h3>
+                   <p class="muted">${esc(String(active.status || "").replace(/_/g, " "))} · ${money(active.estimated_fare)}</p>
+                 </div>
+                 <button class="btn-primary btn-sm" data-act="resume-ride" data-id="${active.id}">Resume trip</button>
+               </div>
+             </div>`
+          : ""
+      }
 
       ${
         app && app.status === "rejected"
@@ -1179,7 +1211,10 @@ const clickActions = {
     renderBook();
   },
   book: (el) => bookRide(el),
-  "resume-ride": (el) => renderRide(Number(el.dataset.id)),
+  "resume-ride": (el) =>
+    state.user && state.user.role === "driver"
+      ? renderDriverTrip(Number(el.dataset.id))
+      : renderRide(Number(el.dataset.id)),
   cancel: async (el) => {
     try {
       await api.cancelRide(Number(el.dataset.id), "Cancelled by rider");
