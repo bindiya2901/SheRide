@@ -898,12 +898,14 @@ async function renderAdmin() {
   let rides = [];
   let idQueue = [];
   let driverApps = [];
+  let members = [];
   try {
-    [metrics, rides, idQueue, driverApps] = await Promise.all([
+    [metrics, rides, idQueue, driverApps, members] = await Promise.all([
       api.adminMetrics(),
       api.adminActiveRides().catch(() => []),
       api.adminVerificationQueue().catch(() => []),
       api.adminDriverApplications().catch(() => []),
+      api.adminUsers().catch(() => []),
     ]);
   } catch (err) {
     handleError(err);
@@ -1050,6 +1052,34 @@ async function renderAdmin() {
                  </tbody>
                </table>`
             : `<p class="muted">No driver applications yet.</p>`
+        }
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>User management</h2>
+        ${
+          members.length
+            ? `<table>
+                 <thead><tr><th>Member</th><th>Role</th><th>Verified</th><th>Status</th><th>Action</th></tr></thead>
+                 <tbody>
+                   ${members
+                     .map(
+                       (u) => `<tr>
+                         <td>${esc(u.full_name || "Member")}<div class="muted">${esc(u.email || "")}</div></td>
+                         <td>${esc(u.role || "rider")}</td>
+                         <td>${u.is_verified ? "Yes" : "No"}</td>
+                         <td><span class="badge ${u.is_active ? "teal" : "red"}">${u.is_active ? "Enabled" : "Disabled"}</span></td>
+                         <td>${
+                           String(u.email || "").toLowerCase() === String(state.user?.email || "").toLowerCase()
+                             ? `<span class="muted">You</span>`
+                             : `<button class="btn-ghost btn-sm" data-act="user-toggle" data-id="${u.id}" data-active="${u.is_active ? "0" : "1"}">${u.is_active ? "Disable" : "Enable"}</button>`
+                         }</td>
+                       </tr>`
+                     )
+                     .join("")}
+                 </tbody>
+               </table>`
+            : `<p class="muted">No members yet.</p>`
         }
       </div>
     </div>
@@ -1436,6 +1466,18 @@ const clickActions = {
         renderAdmin();
       })
       .catch(handleError);
+  },
+  "user-toggle": async (el) => {
+    const enable = el.dataset.active === "1";
+    el.disabled = true;
+    try {
+      await api.adminUpdateUser(el.dataset.id, { is_active: enable });
+      toast(enable ? "Account enabled." : "Account disabled.");
+      renderAdmin();
+    } catch (err) {
+      el.disabled = false;
+      handleError(err);
+    }
   },
   "driver-review": (el) => {
     const statusValue = el.dataset.status;
