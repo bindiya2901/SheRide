@@ -380,6 +380,22 @@ class SheFixArticle(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class SheFixRequest(SQLModel, table=True):
+    """A rider/driver asking for roadside or basic-repair assistance."""
+    __tablename__ = "shefix_requests"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True)
+    ride_id: Optional[int] = Field(default=None, index=True)
+    issue_category: str  # Tyres, Battery, Fuel, Engine, Accident, Other
+    description: str
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    status: str = Field(default="pending")  # pending, resolved, cancelled
+    created_at: datetime = Field(default_factory=utc_now)
+    resolved_at: Optional[datetime] = None
+
+
 class AuditLog(SQLModel, table=True):
     __tablename__ = "audit_logs"
 
