@@ -104,7 +104,8 @@ def _submit_verification(client: TestClient, consent: bool = True):
 
 
 def test_verification_refuses_missing_consent_and_scores_the_submission(seeded):
-    rider = _user_by_role("rider")
+    # A fresh rider, so the "not verified yet" state is real rather than seeded.
+    rider = _new_rider("verify.me@example.com")
     _as(rider)
     client = _client()
 
