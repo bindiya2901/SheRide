@@ -123,6 +123,12 @@ export const api = {
   adminUsers: () => request("/api/v1/admin/users"),
   adminUpdateUser: (id, payload) =>
     request(`/api/v1/admin/users/${id}`, { method: "PATCH", body: payload }),
+  adminSettings: () => request("/api/v1/admin/settings"),
+  adminUpdateSettings: (payload) =>
+    request("/api/v1/admin/settings", { method: "PATCH", body: payload }),
+  adminRidePerDay: (days = 7) => request(`/api/v1/admin/ride_per_day?days=${days}`),
+  adminActiveDrivers: () => request("/api/v1/admin/active_drivers"),
+  adminSafetyAlerts: () => request("/api/v1/admin/safety_alerts"),
 
   // ---- safety ----
   sosHistory: () => request("/api/v1/safety/sos/history"),
