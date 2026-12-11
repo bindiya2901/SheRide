@@ -613,10 +613,10 @@ async def update_ride_location(
         # 3b. Feed Trip Guardian from the live trip: an off-route sample must
         # reach the rider as a check-in, not just a log line.
         try:
-            from .trip_guardian import record_guardian_event, score_monitoring
+            from .trip_guardian import guardian_checkins_enabled, record_guardian_event, score_monitoring
             from .models import TripGuardianEvent
         except ImportError:
-            from trip_guardian import record_guardian_event, score_monitoring
+            from trip_guardian import guardian_checkins_enabled, record_guardian_event, score_monitoring
             from models import TripGuardianEvent
 
         pending = session.exec(
@@ -634,7 +634,7 @@ async def update_ride_location(
             elapsed = (datetime.now(timezone.utc) - started).total_seconds()
             excess_seconds = int(max(0.0, elapsed - ride.estimated_duration_mins * 60))
 
-        if pending is None:
+        if pending is None and guardian_checkins_enabled(session):
             scored = score_monitoring(deviation_km, 0, excess_seconds)
             if scored["checkin_required"]:
                 event = record_guardian_event(
