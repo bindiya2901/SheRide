@@ -24,7 +24,7 @@ import models  # noqa: F401  (registers every table in SQLModel.metadata)
 from backend import seed
 from database import get_session
 from main import app
-from models import User
+from models import Driver, DriverApplication, User
 from security import get_current_user
 
 engine = create_engine(
@@ -136,6 +136,96 @@ def test_verification_refuses_missing_consent_and_scores_the_submission(seeded):
     assert after["status"] == "manual_review"
     assert after["record_id"] == body["record_id"]
     assert after["is_verified"] is False
+
+
+# --------------------------------------------------------------------------
+# Admin console review surfaces
+# --------------------------------------------------------------------------
+
+
+def test_verification_queue_requires_admin_and_exposes_console_fields(seeded):
+    rider = _new_rider("queue.fields@example.com")
+    _as(rider)
+    assert _client().get("/api/v1/verification/admin/queue").status_code == 403
+
+    submitted = _submit_verification(_client(), consent=True).json()
+
+    admin = _user_by_role("admin")
+    _as(admin)
+    client = _client()
+    rows = client.get("/api/v1/verification/admin/queue").json()
+    row = next(r for r in rows if r["id"] == submitted["record_id"])
+
+    # Exactly the keys the admin console table renders.
+    assert row["user_email"] == "queue.fields@example.com"
+    assert row["user_name"]
+    assert row["document_type"] == "driving_license"
+    assert 0.0 <= row["composite_score"] <= 1.0
+    assert row["status"] == "manual_review"
+
+    reviewed = client.post(
+        f"/api/v1/verification/admin/{row['id']}/review",
+        json={"status": "approved", "review_notes": "DL photo matches the selfie."},
+    )
+    assert reviewed.status_code == 200
+    assert _fresh(rider.id).is_verified is True
+
+
+def test_admin_driver_application_review_promotes_the_applicant(seeded):
+    with Session(engine) as session:
+        applicant = User(
+            full_name="Applicant Driver",
+            email="applicant.driver@example.com",
+            phone="9000000002",
+            password_hash="not-a-real-hash",
+            role="rider",
+        )
+        session.add(applicant)
+        session.commit()
+        session.refresh(applicant)
+        application = DriverApplication(
+            user_id=applicant.id,
+            vehicle_type="car",
+            vehicle_number="KA01AB1234",
+            license_number="KA0120201234567",
+            status="pending",
+        )
+        session.add(application)
+        session.commit()
+        session.refresh(application)
+        application_id = application.id
+        applicant_id = applicant.id
+
+    # A non-admin can neither list nor review applications.
+    _as(_new_rider("nosy.rider@example.com"))
+    assert _client().get("/api/v1/drivers/applications").status_code == 403
+
+    admin = _user_by_role("admin")
+    _as(admin)
+    client = _client()
+
+    listed = client.get("/api/v1/drivers/applications").json()
+    row = next(a for a in listed if a["id"] == application_id)
+    assert row["applicant_name"] == "Applicant Driver"
+    assert row["applicant_email"] == "applicant.driver@example.com"
+    assert row["vehicle_type"] == "car"
+    assert row["vehicle_number"] == "KA01AB1234"
+    assert row["status"] == "pending"
+
+    approved = client.post(
+        f"/api/v1/drivers/applications/{application_id}/review",
+        json={"status": "approved"},
+    )
+    assert approved.status_code == 200
+
+    with Session(engine) as session:
+        refreshed = session.get(DriverApplication, application_id)
+        assert refreshed.status == "approved"
+        assert refreshed.rejection_reason is None
+        promoted = session.get(User, applicant_id)
+        assert promoted.role == "driver"
+        driver = session.exec(select(Driver).where(Driver.user_id == applicant_id)).first()
+        assert driver is not None and driver.approved is True
 
 
 def test_only_an_admin_can_review_and_approval_verifies_the_user(seeded):
