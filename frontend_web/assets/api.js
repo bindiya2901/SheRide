@@ -155,6 +155,19 @@ export const api = {
     request(`/api/v1/community/posts/${postId}/comments`, { method: "POST", body: { comment } }),
   lessonProgress: (lessonId, payload) =>
     request(`/api/v1/education/lessons/${lessonId}/progress`, { method: "POST", body: payload }),
+  sheFixRequests: () => request("/api/v1/education/shefix/requests"),
+  createSheFixRequest: (payload) =>
+    request("/api/v1/education/shefix/requests", { method: "POST", body: payload }),
+  updateSheFixRequest: (id, statusValue) =>
+    request(`/api/v1/education/shefix/requests/${id}/status`, {
+      method: "POST",
+      body: { status: statusValue },
+    }),
+
+  // ---- identity verification ----
+  verificationStatus: () => request("/api/v1/verification/status"),
+  submitVerification: (payload) =>
+    request("/api/v1/verification/submit", { method: "POST", body: payload }),
 
   // ---- AI help desk ----
   aiChat: (message, history = []) =>
