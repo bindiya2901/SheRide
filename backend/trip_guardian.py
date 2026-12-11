@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from database import get_session
-from models import EmergencyEvent, Ride, TripGuardianEvent, User
+from models import EmergencyEvent, PlatformSettings, Ride, TripGuardianEvent, User
 from realtime_manager import realtime_manager
 from security import get_current_user
 
@@ -67,6 +67,12 @@ def score_monitoring(
     }
 
 
+def guardian_checkins_enabled(session: Session) -> bool:
+    """Trip Guardian check-ins are on unless an admin turns the switch off."""
+    settings = session.get(PlatformSettings, 1)
+    return True if settings is None else bool(settings.trip_guardian_enabled)
+
+
 def record_guardian_event(
     session: Session,
     ride: Ride,
@@ -105,6 +111,25 @@ async def evaluate_trip_safety(
     if not ride:
         raise HTTPException(status_code=404, detail="Ride not found")
 
+    if not guardian_checkins_enabled(session):
+        scored = score_monitoring(
+            request.route_deviation_km,
+            request.stop_duration_seconds,
+            request.excess_duration_seconds,
+        )
+        return {
+            "event_id": None,
+            "monitoring_score": scored["monitoring_score"],
+            "normalized_deviation": scored["normalized_deviation"],
+            "normalized_stop": scored["normalized_stop"],
+            "normalized_duration": scored["normalized_duration"],
+            "event_type": "GUARDIAN_DISABLED",
+            "checkin_required": False,
+            "guardian_enabled": False,
+            "weights": {"wd": WEIGHT_ROUTE_DEV, "ws": WEIGHT_STOP_DURATION, "wt": WEIGHT_EXCESS_DURATION},
+            "disclaimer": "Trip Guardian check-ins are switched off in the admin console.",
+        }
+
     event = record_guardian_event(
         session,
         ride,
@@ -140,6 +165,7 @@ async def evaluate_trip_safety(
         "normalized_duration": tn,
         "event_type": event_type,
         "checkin_required": checkin_required,
+        "guardian_enabled": True,
         "weights": {"wd": WEIGHT_ROUTE_DEV, "ws": WEIGHT_STOP_DURATION, "wt": WEIGHT_EXCESS_DURATION},
         "disclaimer": "This is a prototype heuristic for demonstration and assistance, not a validated legal/medical predictive safety model.",
     }
