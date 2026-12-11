@@ -899,13 +899,21 @@ async function renderAdmin() {
   let idQueue = [];
   let driverApps = [];
   let members = [];
+  let settings = null;
+  let perDay = [];
+  let onlineDrivers = [];
+  let alerts = [];
   try {
-    [metrics, rides, idQueue, driverApps, members] = await Promise.all([
+    [metrics, rides, idQueue, driverApps, members, settings, perDay, onlineDrivers, alerts] = await Promise.all([
       api.adminMetrics(),
       api.adminActiveRides().catch(() => []),
       api.adminVerificationQueue().catch(() => []),
       api.adminDriverApplications().catch(() => []),
       api.adminUsers().catch(() => []),
+      api.adminSettings().catch(() => null),
+      api.adminRidePerDay().catch(() => []),
+      api.adminActiveDrivers().catch(() => []),
+      api.adminSafetyAlerts().catch(() => []),
     ]);
   } catch (err) {
     handleError(err);
@@ -1080,6 +1088,87 @@ async function renderAdmin() {
                  </tbody>
                </table>`
             : `<p class="muted">No members yet.</p>`
+        }
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>Settings</h2>
+        <div class="list-item" style="align-items:center">
+          <div>
+            <div style="font-weight:700">Trip Guardian monitoring</div>
+            <div class="muted">Check-ins when a live trip deviates, stops or overruns. Check-in at ${settings?.guardian_thresholds?.checkin ?? 0.4}, critical at ${settings?.guardian_thresholds?.critical ?? 0.7}.</div>
+          </div>
+          <span class="badge ${(settings?.trip_guardian_enabled ?? true) ? "teal" : "red"}">${(settings?.trip_guardian_enabled ?? true) ? "On" : "Off"}</span>
+          <button class="btn-ghost btn-sm" data-act="guardian-toggle" data-enabled="${(settings?.trip_guardian_enabled ?? true) ? "0" : "1"}">${(settings?.trip_guardian_enabled ?? true) ? "Turn off" : "Turn on"}</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>Rides per day</h2>
+        ${
+          perDay.length
+            ? `<table>
+                 <thead><tr><th>Day</th><th>Requested</th><th>Completed</th><th>Cancelled</th></tr></thead>
+                 <tbody>
+                   ${perDay
+                     .map(
+                       (d) => `<tr>
+                         <td>${esc(d.date || "")}</td>
+                         <td>${d.rides ?? 0}</td>
+                         <td>${d.completed ?? 0}</td>
+                         <td>${d.cancelled ?? 0}</td>
+                       </tr>`
+                     )
+                     .join("")}
+                 </tbody>
+               </table>`
+            : `<p class="muted">No ride history yet.</p>`
+        }
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>Drivers online</h2>
+        ${
+          onlineDrivers.length
+            ? `<table>
+                 <thead><tr><th>Driver</th><th>Vehicle</th><th>Rating</th><th>Trips</th></tr></thead>
+                 <tbody>
+                   ${onlineDrivers
+                     .map(
+                       (d) => `<tr>
+                         <td>${esc(d.full_name || "Driver")}<div class="muted">${esc(d.phone || "")}</div></td>
+                         <td>${esc(d.vehicle_type || "")} ${esc(d.vehicle_number || "")}</td>
+                         <td>${d.rating_average ?? "—"}</td>
+                         <td>${d.total_rides ?? 0}</td>
+                       </tr>`
+                     )
+                     .join("")}
+                 </tbody>
+               </table>`
+            : `<p class="muted">No drivers online right now.</p>`
+        }
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>Safety alerts</h2>
+        ${
+          alerts.length
+            ? `<table>
+                 <thead><tr><th>Kind</th><th>Ride</th><th>Status</th><th>When</th></tr></thead>
+                 <tbody>
+                   ${alerts
+                     .map(
+                       (a) => `<tr>
+                         <td><span class="badge ${a.kind === "SOS" ? "red" : "plum"}">${esc(a.kind || "")}</span></td>
+                         <td>${a.ride_id ?? "—"}</td>
+                         <td>${esc(String(a.status || "").replace(/_/g, " "))}</td>
+                         <td class="muted">${esc(a.created_at || "")}</td>
+                       </tr>`
+                     )
+                     .join("")}
+                 </tbody>
+               </table>`
+            : `<p class="muted">No safety alerts recorded.</p>`
         }
       </div>
     </div>
@@ -1473,6 +1562,18 @@ const clickActions = {
     try {
       await api.adminUpdateUser(el.dataset.id, { is_active: enable });
       toast(enable ? "Account enabled." : "Account disabled.");
+      renderAdmin();
+    } catch (err) {
+      el.disabled = false;
+      handleError(err);
+    }
+  },
+  "guardian-toggle": async (el) => {
+    const enable = el.dataset.enabled === "1";
+    el.disabled = true;
+    try {
+      await api.adminUpdateSettings({ trip_guardian_enabled: enable });
+      toast(enable ? "Trip Guardian enabled." : "Trip Guardian disabled.");
       renderAdmin();
     } catch (err) {
       el.disabled = false;
