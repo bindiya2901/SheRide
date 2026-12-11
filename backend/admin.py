@@ -385,6 +385,7 @@ def list_active_drivers(
             "longitude": driver.current_longitude,
             "rating_average": driver.rating_average,
             "total_rides": driver.total_rides,
+            "is_online": driver.is_online,
         })
     return rows
 
