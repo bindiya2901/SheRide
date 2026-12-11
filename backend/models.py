@@ -420,3 +420,16 @@ class Notification(SQLModel, table=True):
     reference_id: Optional[str] = None
     is_read: bool = Field(default=False)
     created_at: datetime = Field(default_factory=utc_now)
+
+
+class PlatformSettings(SQLModel, table=True):
+    """Single-row platform configuration edited from the admin console.
+
+    ``id`` is pinned to 1 so there is exactly one settings record; a missing row
+    is created on first read with safety defaults (Trip Guardian enabled).
+    """
+    __tablename__ = "platform_settings"
+
+    id: Optional[int] = Field(default=1, primary_key=True)
+    trip_guardian_enabled: bool = Field(default=True)
+    updated_at: datetime = Field(default_factory=utc_now)
