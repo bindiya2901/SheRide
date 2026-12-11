@@ -16,13 +16,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from main import app  # first: installs the backend compatibility shims on sys.path
-
-import seed  # noqa: E402
-from auth import password_hash  # noqa: E402
-from database import get_session  # noqa: E402
-from models import Driver, User  # noqa: E402
-from security import DESIGNATED_ADMIN_EMAIL  # noqa: E402
+from backend import seed  # noqa: E402
+from backend.auth import password_hash  # noqa: E402
+from backend.database import get_session  # noqa: E402
+from backend.main import app  # noqa: E402
+from backend.models import Driver, User  # noqa: E402
+from backend.security import DESIGNATED_ADMIN_EMAIL  # noqa: E402
 
 engine = create_engine(
     "sqlite:///:memory:",
