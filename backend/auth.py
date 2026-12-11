@@ -403,6 +403,12 @@ def login(
             detail="Incorrect email or password.",
         )
 
+    if not getattr(user, "is_active", True):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been disabled. Contact SheRide support.",
+        )
+
     # Require OTP verification before allowing login (except designated admin)
     if not user.is_verified and user.email != DESIGNATED_ADMIN_EMAIL:
         raise HTTPException(
