@@ -16,12 +16,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from backend import seed  # noqa: E402
-from backend.auth import password_hash  # noqa: E402
-from backend.database import get_session  # noqa: E402
-from backend.main import app  # noqa: E402
-from backend.models import Driver, User  # noqa: E402
-from backend.security import DESIGNATED_ADMIN_EMAIL  # noqa: E402
+import models  # noqa: F401  (registers every table in SQLModel.metadata)
+from backend import seed
+from backend.auth import password_hash
+from database import get_session
+from main import app
+from models import Driver, User
+from security import DESIGNATED_ADMIN_EMAIL
 
 engine = create_engine(
     "sqlite:///:memory:",
