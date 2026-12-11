@@ -120,6 +120,9 @@ export const api = {
   adminMetrics: () => request("/api/v1/admin/metrics"),
   adminActiveRides: () => request("/api/v1/admin/active-rides"),
   adminAuditLogs: () => request("/api/v1/admin/audit-logs"),
+  adminUsers: () => request("/api/v1/admin/users"),
+  adminUpdateUser: (id, payload) =>
+    request(`/api/v1/admin/users/${id}`, { method: "PATCH", body: payload }),
 
   // ---- safety ----
   sosHistory: () => request("/api/v1/safety/sos/history"),
