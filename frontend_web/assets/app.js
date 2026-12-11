@@ -217,6 +217,7 @@ function bottomNav(active) {
     { id: "book", label: "Book" },
     { id: "community", label: "Community" },
     { id: "learn", label: "Learn" },
+    { id: "help", label: "Help" },
     { id: "profile", label: "Profile" },
   ];
   return `<nav class="bottom-nav">
@@ -1014,12 +1015,27 @@ async function renderCommunity() {
                 .map(
                   (t) => `<div class="list-item">
                     <div><strong>${esc(t.name)}</strong><div class="muted">${esc(t.description || "")}</div></div>
-                    <span class="badge plum">${t.member_count ?? 0} members</span>
+                    <div class="row">
+                      <span class="badge plum">${t.members_count ?? 0} members</span>
+                      ${
+                        t.is_member
+                          ? `<span class="badge teal">Joined</span>`
+                          : `<button class="btn-ghost btn-sm" data-act="tribe-join" data-id="${t.id}">Join</button>`
+                      }
+                    </div>
                   </div>`
                 )
                 .join("")
             : `<p class="muted">No tribes yet.</p>`
         }
+      </div>
+      <div class="card">
+        <h2>Share a safety tip</h2>
+        <input id="cp-title" placeholder="Title" />
+        <textarea id="cp-content" rows="3" placeholder="What should other riders know?" style="margin-top:8px"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn-primary btn-sm" data-act="post-create">Post to community</button>
+        </div>
       </div>
       <div class="card">
         <h2>Recent posts</h2>
@@ -1029,8 +1045,13 @@ async function renderCommunity() {
                 .map(
                   (p) => `<div class="list-item">
                     <div><strong>${esc(p.title || p.content?.slice(0, 60) || "Post")}</strong>
-                    <div class="muted">${esc((p.content || "").slice(0, 160))}</div></div>
-                    <span class="badge grey">♥ ${p.like_count ?? 0}</span>
+                    <div class="muted">${esc((p.content || "").slice(0, 160))}</div>
+                    <div class="muted">${esc(p.author_name || "Community member")}${
+                      p.comments_count ? ` · ${p.comments_count} comments` : ""
+                    }</div></div>
+                    <button class="btn-ghost btn-sm" data-act="post-like" data-id="${p.id}">
+                      ${p.is_liked ? "♥" : "♡"} ${p.likes_count ?? 0}
+                    </button>
                   </div>`
                 )
                 .join("")
@@ -1069,7 +1090,10 @@ async function renderLearn() {
                 .map(
                   (l) => `<div class="list-item">
                     <div><strong>${esc(l.title)}</strong><div class="muted">${esc(l.description || "")}</div></div>
-                    <span class="badge teal">${esc(l.level || "beginner")}</span>
+                    <div class="row">
+                      <span class="badge teal">${esc(l.category || "beginner")}</span>
+                      ${l.completed ? `<span class="badge plum">Completed</span>` : ""}
+                    </div>
                   </div>`
                 )
                 .join("")
@@ -1093,6 +1117,43 @@ async function renderLearn() {
       </div>
     </div>
     ${bottomNav("learn")}
+  `);
+}
+
+async function renderHelp() {
+  stopPolling();
+  state.help = state.help || [
+    {
+      role: "assistant",
+      content:
+        "Hi! I'm the SheRide Safety & Mobility Assistant. Ask me about booking a ride, Trip Guardian checks, SheFix breakdown guides or your Learn progress.",
+    },
+  ];
+  mount(`
+    ${topbar("AI Help Desk", `<button class="btn-ghost btn-sm" data-act="nav" data-view="home">Home</button>`)}
+    <div class="page">
+      <div class="hero">
+        <h1>Ask before you ride.</h1>
+        <p>Platform guidance in seconds. For a real emergency use SOS or call emergency services.</p>
+      </div>
+      <div class="card" style="margin-top:16px" id="help-log">
+        ${state.help
+          .map(
+            (m) => `<div class="list-item" data-role="${esc(m.role)}">
+              <div><strong>${m.role === "user" ? "You" : "Help Desk"}</strong>
+              <div class="muted" style="white-space:pre-wrap">${esc(m.content)}</div></div>
+            </div>`
+          )
+          .join("")}
+      </div>
+      <div class="card">
+        <textarea id="help-input" rows="3" placeholder="e.g. How does Trip Guardian decide to check on me?"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="btn-primary btn-sm" data-act="help-send">Send</button>
+        </div>
+      </div>
+    </div>
+    ${bottomNav("help")}
   `);
 }
 
@@ -1243,6 +1304,7 @@ const clickActions = {
     else if (v === "community") renderCommunity();
     else if (v === "learn") renderLearn();
     else if (v === "profile") renderProfile();
+    else if (v === "help") renderHelp();
   },
   tier: (el) => {
     state.booking.vehicle = el.dataset.vehicle;
@@ -1259,6 +1321,56 @@ const clickActions = {
       setStoredRideId(null);
       toast("Ride cancelled.");
       renderHome();
+    } catch (err) {
+      handleError(err);
+    }
+  },
+  "help-send": async () => {
+    const input = $("#help-input");
+    const message = (input?.value || "").trim();
+    if (message.length < 2) return toast("Type a question first.", true);
+    state.help = state.help || [];
+    state.help.push({ role: "user", content: message });
+    if (input) input.value = "";
+    renderHelp();
+    try {
+      const history = state.help.slice(-6).map((m) => ({ role: m.role, content: m.content }));
+      const res = await api.aiChat(message, history);
+      state.help.push({ role: "assistant", content: res.reply });
+    } catch {
+      state.help.push({
+        role: "assistant",
+        content: "I couldn't reach the help desk just now. Please try again in a moment.",
+      });
+    }
+    renderHelp();
+  },
+  "post-create": async () => {
+    const title = ($("#cp-title")?.value || "").trim();
+    const content = ($("#cp-content")?.value || "").trim();
+    if (title.length < 3) return toast("Give your post a title (3+ characters).", true);
+    if (content.length < 5) return toast("Add a little more detail before posting.", true);
+    try {
+      await api.createPost({ title, content, category: "Safety Tip" });
+      toast("Shared with the community.");
+      renderCommunity();
+    } catch (err) {
+      handleError(err);
+    }
+  },
+  "post-like": async (el) => {
+    try {
+      await api.likePost(Number(el.dataset.id));
+      renderCommunity();
+    } catch (err) {
+      handleError(err);
+    }
+  },
+  "tribe-join": async (el) => {
+    try {
+      await api.joinTribe(Number(el.dataset.id));
+      toast("Joined the tribe.");
+      renderCommunity();
     } catch (err) {
       handleError(err);
     }
