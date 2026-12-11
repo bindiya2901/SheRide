@@ -1034,7 +1034,7 @@ async function renderAdmin() {
                        (a) => `<tr>
                          <td>${esc(a.applicant_name || "Unknown")}<div class="muted">${esc(a.applicant_email || "")}</div></td>
                          <td>${esc(String(a.vehicle_type || "").replace(/_/g, " "))}<div class="muted">${esc(a.vehicle_number || "")}</div></td>
-                         <td>${esc(String(a.face_match_status || "pending").replace(/_/g, " "))) }</td>
+                         <td>${esc(String(a.face_match_status || "pending").replace(/_/g, " "))}</td>
                          <td><span class="badge plum">${esc(a.status || "pending")}</span></td>
                          <td>${
                            ["approved", "rejected"].includes(String(a.status))
