@@ -57,6 +57,7 @@ def _as(user: User) -> None:
 
 def test_tribe_join_flips_the_membership_flag_the_ui_reads(seeded):
     rider = _user("rider@sheride.app")
+    driver_user = _user("driver@sheride.app")
     client = TestClient(app)
     _as(rider)
 
@@ -74,8 +75,15 @@ def test_tribe_join_flips_the_membership_flag_the_ui_reads(seeded):
     tribe = next(t for t in tribes if t["name"] == "Night Owls Bengaluru")
     # Field names the web client renders must exist exactly as spelled.
     assert {"id", "name", "description", "members_count", "is_member"} <= set(tribe)
+    # The creator is a member from the start, and the count agrees.
+    assert tribe["is_member"] is True
+    assert tribe["members_count"] == 1
+
+    # A second member starts outside the tribe and joins through the UI action.
+    _as(driver_user)
+    tribes = client.get("/api/v1/community/tribes").json()
+    tribe = next(t for t in tribes if t["name"] == "Night Owls Bengaluru")
     assert tribe["is_member"] is False
-    before = tribe["members_count"]
 
     joined = client.post(f"/api/v1/community/tribes/{tribe['id']}/join")
     assert joined.status_code == 200, joined.text
@@ -83,13 +91,13 @@ def test_tribe_join_flips_the_membership_flag_the_ui_reads(seeded):
     tribes = client.get("/api/v1/community/tribes").json()
     tribe = next(t for t in tribes if t["id"] == tribe["id"])
     assert tribe["is_member"] is True
-    assert tribe["members_count"] == before + 1
+    assert tribe["members_count"] == 2
 
     # Joining twice must not inflate the count or error out.
     again = client.post(f"/api/v1/community/tribes/{tribe['id']}/join")
     assert again.status_code == 200
     tribes = client.get("/api/v1/community/tribes").json()
-    assert next(t for t in tribes if t["id"] == tribe["id"])["members_count"] == before + 1
+    assert next(t for t in tribes if t["id"] == tribe["id"])["members_count"] == 2
 
 
 def test_post_lifecycle_feed_like_and_comment(seeded):
