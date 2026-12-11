@@ -149,6 +149,16 @@ export const api = {
   createPost: (payload) => request("/api/v1/community/posts", { method: "POST", body: payload }),
   lessons: () => request("/api/v1/education/lessons"),
   sheFixArticles: () => request("/api/v1/education/shefix/articles"),
+  joinTribe: (tribeId) => request(`/api/v1/community/tribes/${tribeId}/join`, { method: "POST" }),
+  likePost: (postId) => request(`/api/v1/community/posts/${postId}/like`, { method: "POST" }),
+  addComment: (postId, comment) =>
+    request(`/api/v1/community/posts/${postId}/comments`, { method: "POST", body: { comment } }),
+  lessonProgress: (lessonId, payload) =>
+    request(`/api/v1/education/lessons/${lessonId}/progress`, { method: "POST", body: payload }),
+
+  // ---- AI help desk ----
+  aiChat: (message, history = []) =>
+    request("/api/v1/ai/chat", { method: "POST", body: { message, history } }),
 
   // ---- payments ----
   createPaymentOrder: (payload) =>
