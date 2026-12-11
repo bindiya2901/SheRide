@@ -896,8 +896,15 @@ async function renderAdmin() {
   stopPolling();
   let metrics = null;
   let rides = [];
+  let idQueue = [];
+  let driverApps = [];
   try {
-    [metrics, rides] = await Promise.all([api.adminMetrics(), api.adminActiveRides().catch(() => [])]);
+    [metrics, rides, idQueue, driverApps] = await Promise.all([
+      api.adminMetrics(),
+      api.adminActiveRides().catch(() => []),
+      api.adminVerificationQueue().catch(() => []),
+      api.adminDriverApplications().catch(() => []),
+    ]);
   } catch (err) {
     handleError(err);
     return;
@@ -982,6 +989,68 @@ async function renderAdmin() {
           <div class="stat"><div class="label">Guardian events</div><div class="value">${metrics.safety_metrics?.trip_guardian_events ?? 0}</div><div class="muted">monitoring checks</div></div>
           <div class="stat"><div class="label">Reported posts</div><div class="value">${metrics.safety_metrics?.reported_posts ?? 0}</div><div class="muted">needs review</div></div>
         </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>Identity verification queue</h2>
+        ${
+          idQueue.length
+            ? `<table>
+                 <thead><tr><th>Member</th><th>Document</th><th>Score</th><th>Status</th><th>Action</th></tr></thead>
+                 <tbody>
+                   ${idQueue
+                     .map(
+                       (v) => `<tr>
+                         <td>${esc(v.user_name || "User")}<div class="muted">${esc(v.user_email || "")}</div></td>
+                         <td>${esc(String(v.document_type || "").replace(/_/g, " "))}</td>
+                         <td>${v.composite_score == null ? "—" : `${Math.round(Number(v.composite_score) * 100)}%`}</td>
+                         <td><span class="badge plum">${esc(String(v.status || "").replace(/_/g, " "))}</span></td>
+                         <td>${
+                           ["approved", "rejected"].includes(String(v.status))
+                             ? `<span class="muted">Reviewed</span>`
+                             : `<div class="row">
+                                  <button class="btn-ghost btn-sm" data-act="verify-review" data-id="${v.id}" data-status="approved">Approve</button>
+                                  <button class="btn-ghost btn-sm" data-act="verify-review" data-id="${v.id}" data-status="rejected">Reject</button>
+                                </div>`
+                         }</td>
+                       </tr>`
+                     )
+                     .join("")}
+                 </tbody>
+               </table>`
+            : `<p class="muted">No identity submissions yet.</p>`
+        }
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>Driver applications</h2>
+        ${
+          driverApps.length
+            ? `<table>
+                 <thead><tr><th>Applicant</th><th>Vehicle</th><th>Face match</th><th>Status</th><th>Action</th></tr></thead>
+                 <tbody>
+                   ${driverApps
+                     .map(
+                       (a) => `<tr>
+                         <td>${esc(a.applicant_name || "Unknown")}<div class="muted">${esc(a.applicant_email || "")}</div></td>
+                         <td>${esc(String(a.vehicle_type || "").replace(/_/g, " "))}<div class="muted">${esc(a.vehicle_number || "")}</div></td>
+                         <td>${esc(String(a.face_match_status || "pending").replace(/_/g, " "))) }</td>
+                         <td><span class="badge plum">${esc(a.status || "pending")}</span></td>
+                         <td>${
+                           ["approved", "rejected"].includes(String(a.status))
+                             ? `<span class="muted">Reviewed</span>`
+                             : `<div class="row">
+                                  <button class="btn-ghost btn-sm" data-act="driver-review" data-id="${a.id}" data-status="approved">Approve</button>
+                                  <button class="btn-ghost btn-sm" data-act="driver-review" data-id="${a.id}" data-status="rejected">Reject</button>
+                                </div>`
+                         }</td>
+                       </tr>`
+                     )
+                     .join("")}
+                 </tbody>
+               </table>`
+            : `<p class="muted">No driver applications yet.</p>`
+        }
       </div>
     </div>
   `);
@@ -1358,6 +1427,29 @@ function shareTrip(id) {
 
 const clickActions = {
   "auth-tab": (el) => renderAuth(el.dataset.tab),
+  "verify-review": (el) => {
+    const statusValue = el.dataset.status;
+    api
+      .adminReviewVerification(Number(el.dataset.id), { status: statusValue })
+      .then(() => {
+        toast(`Verification ${statusValue}.`);
+        renderAdmin();
+      })
+      .catch(handleError);
+  },
+  "driver-review": (el) => {
+    const statusValue = el.dataset.status;
+    api
+      .adminReviewDriverApplication(Number(el.dataset.id), {
+        status: statusValue,
+        rejection_reason: statusValue === "rejected" ? "Documents did not pass review." : null,
+      })
+      .then(() => {
+        toast(`Application ${statusValue}.`);
+        renderAdmin();
+      })
+      .catch(handleError);
+  },
   "shefix-resolve": (el) => {
     api
       .updateSheFixRequest(Number(el.dataset.id), "resolved")
