@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from database import get_session
-from models import DrivingLesson, LessonProgress, SheFixArticle, User
+from models import DrivingLesson, LessonProgress, SheFixArticle, SheFixRequest, User
 from security import get_current_user
 
 router = APIRouter(prefix="/api/v1/education", tags=["Learn Driving & SheFix"])
@@ -15,6 +15,21 @@ router = APIRouter(prefix="/api/v1/education", tags=["Learn Driving & SheFix"])
 class SubmitQuizProgressRequest(BaseModel):
     quiz_score: int = Field(ge=0, le=100)
     completed: bool = Field(default=True)
+
+
+class CreateSheFixRequest(BaseModel):
+    issue_category: str = Field(description="tyres, battery, fuel, engine, accident or other")
+    description: str = Field(min_length=5, max_length=1000)
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    ride_id: Optional[int] = None
+
+
+class UpdateSheFixRequest(BaseModel):
+    status: str = Field(description="'resolved' or 'cancelled'")
+
+
+SHEFIX_CATEGORIES = {"tyres", "battery", "fuel", "engine", "accident", "other"}
 
 
 # ==========================================
