@@ -1067,10 +1067,12 @@ async function renderLearn() {
   stopPolling();
   let lessons = [];
   let articles = [];
+  let myRequests = [];
   try {
-    [lessons, articles] = await Promise.all([
+    [lessons, articles, myRequests] = await Promise.all([
       api.lessons().catch(() => []),
       api.sheFixArticles().catch(() => []),
+      api.sheFixRequests().catch(() => []),
     ]);
   } catch {
     /* empty state */
@@ -1113,6 +1115,45 @@ async function renderLearn() {
                 )
                 .join("")
             : `<p class="muted">No SheFix guides yet.</p>`
+        }
+      </div>
+      <div class="card">
+        <h2>SheFix roadside help</h2>
+        <p class="muted">Broke down? Log what happened — your active trip and Trip Guardian stay linked.</p>
+        <form data-form="shefix">
+          <label>What went wrong?</label>
+          <select name="issue_category">
+            <option value="tyres">Tyre / puncture</option>
+            <option value="battery">Battery</option>
+            <option value="fuel">Out of fuel</option>
+            <option value="engine">Engine trouble</option>
+            <option value="accident">Accident</option>
+            <option value="other">Something else</option>
+          </select>
+          <div style="height:12px"></div>
+          <label>Details</label>
+          <textarea name="description" rows="3" placeholder="Flat tyre near Indiranagar, no spare"></textarea>
+          <div style="height:12px"></div>
+          <button class="btn-primary btn-sm" type="submit">Request help</button>
+        </form>
+        ${
+          myRequests.length
+            ? `<div style="margin-top:14px">${myRequests
+                .map(
+                  (r) => `<div class="list-item">
+                    <div><strong>${esc(r.issue_category)}</strong><div class="muted">${esc(r.description)}</div></div>
+                    <div class="row">
+                      <span class="badge ${r.status === "pending" ? "red" : "teal"}">${esc(r.status)}</span>
+                      ${
+                        r.status === "pending"
+                          ? `<button class="btn-ghost btn-sm" data-act="shefix-resolve" data-id="${r.id}">Resolved</button>`
+                          : ""
+                      }
+                    </div>
+                  </div>`
+                )
+                .join("")}</div>`
+            : ""
         }
       </div>
     </div>
@@ -1160,6 +1201,12 @@ async function renderHelp() {
 async function renderProfile() {
   stopPolling();
   const u = state.user;
+  let verification = null;
+  try {
+    verification = await api.verificationStatus();
+  } catch {
+    /* verification status is optional */
+  }
   mount(`
     ${topbar("Profile", `<button class="btn-ghost btn-sm" data-act="nav" data-view="home">Home</button>`)}
     <div class="page page-narrow">
@@ -1179,6 +1226,36 @@ async function renderProfile() {
           <div style="height:12px"></div>
           <button class="btn-primary btn-sm" type="submit">Save</button>
         </form>
+      </div>
+      <div class="card">
+        <h2>Identity verification</h2>
+        ${
+          verification && verification.is_verified
+            ? `<p class="muted">Your identity is verified — the Verified badge now shows on your profile.</p>`
+            : verification && verification.has_submitted
+              ? `<p>Status: <strong>${esc(verification.status)}</strong></p>
+                 <p class="muted">Composite score: ${
+                   verification.composite_score != null
+                     ? `${Math.round(verification.composite_score * 100)}%`
+                     : "pending"
+                 } · ${esc(verification.review_notes || "Waiting in the admin review queue.")}</p>`
+              : `<p class="muted">Verify your ID to earn the Verified badge. An admin reviews every document.</p>
+                 <form data-form="verification">
+                   <label>Document type</label>
+                   <select name="document_type">
+                     <option value="driving_license">Driving licence</option>
+                     <option value="voter_id">Voter ID</option>
+                     <option value="passport">Passport</option>
+                   </select>
+                   <div style="height:12px"></div>
+                   <label style="display:flex;gap:8px;align-items:center;text-transform:none">
+                     <input type="checkbox" name="consent_given" value="yes" />
+                     I consent to identity verification
+                   </label>
+                   <div style="height:12px"></div>
+                   <button class="btn-primary btn-sm" type="submit">Submit for verification</button>
+                 </form>`
+        }
       </div>
       <div class="card">
         <h2>Session</h2>
@@ -1509,6 +1586,14 @@ document.addEventListener("change", (ev) => {
   } else if (act === "pref") {
     state.booking.preference = el.value;
     renderBook();
+  } else if (act === "shefix-resolve") {
+    api
+      .updateSheFixRequest(Number(el.dataset.id), "resolved")
+      .then(() => {
+        toast("Marked as resolved.");
+        renderLearn();
+      })
+      .catch(handleError);
   }
 });
 
@@ -1555,6 +1640,36 @@ document.addEventListener("submit", async (ev) => {
       state.user = { ...state.user, ...updated };
       toast("Profile updated.");
       renderProfile();
+    } else if (kind === "verification") {
+      if (data.consent_given !== "yes") {
+        return toast("Consent is required before we can process identity documents.", true);
+      }
+      if (submit) submit.disabled = true;
+      const docType = data.document_type || "driving_license";
+      const payload = await api.submitVerification({
+        document_type: docType,
+        document_url: `https://sheride.storage/private/documents/${Date.now()}-${docType}.jpg`,
+        consent_given: true,
+      });
+      toast(
+        `Verification submitted — score ${
+          payload.experimental_score?.percentage || "pending"
+        }. An admin will review it.`
+      );
+      state.user = await api.me();
+      renderProfile();
+    } else if (kind === "shefix") {
+      const description = (data.description || "").trim();
+      if (description.length < 5) {
+        return toast("Describe what happened in a few words.", true);
+      }
+      if (submit) submit.disabled = true;
+      await api.createSheFixRequest({
+        issue_category: data.issue_category || "other",
+        description,
+      });
+      toast("SheFix request logged. Keep Trip Guardian running.");
+      renderLearn();
     }
   } catch (err) {
     if (submit) submit.disabled = false;
