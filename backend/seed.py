@@ -280,6 +280,70 @@ def seed_demo_data() -> Dict[str, Any]:
                 session.commit()
                 created["drivers"] += 1
 
+        # A pending driver application and an identity submission sitting in manual
+        # review, so the admin console's approval queues have real rows to act on
+        # in a fresh deployment. Kept out of DEMO_USERS so the three demo logins
+        # (and users["rider"]) stay exactly as before.
+        from models import DriverApplication, VerificationRecord  # local: optional demo rows
+
+        applicant_email = "applicant@sheride.app"
+        applicant = session.exec(select(User).where(User.email == applicant_email)).first()
+        if applicant is None:
+            applicant = _ensure_user(
+                session,
+                {
+                    "full_name": "Priya Kapoor",
+                    "email": applicant_email,
+                    "phone": "9876543213",
+                    "role": "rider",
+                    "emergency_contact_phone": "9812345681",
+                },
+            )
+            created["users"] += 1
+
+        pending_application = session.exec(
+            select(DriverApplication).where(DriverApplication.user_id == applicant.id)
+        ).first()
+        if pending_application is None:
+            session.add(
+                DriverApplication(
+                    user_id=applicant.id,
+                    vehicle_type="car",
+                    vehicle_number="KA 05 MN 7788",
+                    license_number="KA0120210098765",
+                    document_url="https://sheride.demo/docs/priya-license.jpg",
+                    aadhaar_number="XXXX XXXX 4321",
+                    aadhaar_url="https://sheride.demo/docs/priya-aadhaar.jpg",
+                    selfie_url="https://sheride.demo/docs/priya-selfie.jpg",
+                    face_similarity_score=91.4,
+                    face_match_status="matched",
+                    status="pending",
+                )
+            )
+            created["driver_applications"] = created.get("driver_applications", 0) + 1
+
+        pending_verification = session.exec(
+            select(VerificationRecord).where(VerificationRecord.user_id == applicant.id)
+        ).first()
+        if pending_verification is None:
+            applicant.is_verified = False
+            session.add(applicant)
+            session.add(
+                VerificationRecord(
+                    user_id=applicant.id,
+                    document_type="driving_license",
+                    document_url="https://sheride.demo/docs/priya-license.jpg",
+                    selfie_url="https://sheride.demo/docs/priya-selfie.jpg",
+                    face_score=0.91,
+                    document_score=0.86,
+                    signal_score=0.75,
+                    composite_score=0.5 * 0.91 + 0.3 * 0.86 + 0.2 * 0.75,
+                    status="manual_review",
+                )
+            )
+            created["verifications"] = created.get("verifications", 0) + 1
+        session.commit()
+
         for vehicle_type, base, per_km, per_min, minimum in FARES:
             existing = session.exec(
                 select(FareConfiguration).where(FareConfiguration.vehicle_type == vehicle_type)
