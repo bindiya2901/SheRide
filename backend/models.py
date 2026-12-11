@@ -17,6 +17,7 @@ class User(SQLModel, table=True):
     password_hash: str = Field(default="")
     role: str = Field(default="rider", index=True)  # 'rider', 'driver', 'admin'
     is_verified: bool = Field(default=False)
+    is_active: bool = Field(default=True)  # admin kill-switch: disabled accounts cannot sign in
     emergency_contact_phone: Optional[str] = None
     created_at: datetime = Field(default_factory=utc_now)
 
