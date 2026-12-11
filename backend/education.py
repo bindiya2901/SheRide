@@ -184,3 +184,92 @@ def list_shefix_articles(
         }
         for a in articles
     ]
+
+
+def _shefix_request_payload(r: SheFixRequest) -> dict:
+    return {
+        "id": r.id,
+        "ride_id": r.ride_id,
+        "issue_category": r.issue_category,
+        "description": r.description,
+        "latitude": r.latitude,
+        "longitude": r.longitude,
+        "status": r.status,
+        "created_at": r.created_at,
+        "resolved_at": r.resolved_at,
+    }
+
+
+@router.post("/shefix/requests", status_code=status.HTTP_201_CREATED)
+def create_shefix_request(
+    request: CreateSheFixRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Ask for roadside / basic-repair assistance after a breakdown."""
+    category = request.issue_category.strip().lower()
+    if category not in SHEFIX_CATEGORIES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Issue category must be one of: {', '.join(sorted(SHEFIX_CATEGORIES))}",
+        )
+
+    description = request.description.strip()
+    if len(description) < 5:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Describe the problem in a few words.",
+        )
+
+    record = SheFixRequest(
+        user_id=current_user.id,
+        ride_id=request.ride_id,
+        issue_category=category,
+        description=description,
+        latitude=request.latitude,
+        longitude=request.longitude,
+    )
+    session.add(record)
+    session.commit()
+    session.refresh(record)
+    return _shefix_request_payload(record)
+
+
+@router.get("/shefix/requests")
+def list_shefix_requests(
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """A woman only ever sees her own assistance requests."""
+    records = session.exec(
+        select(SheFixRequest)
+        .where(SheFixRequest.user_id == current_user.id)
+        .order_by(SheFixRequest.created_at.desc())
+    ).all()
+    return [_shefix_request_payload(r) for r in records]
+
+
+@router.post("/shefix/requests/{request_id}/status")
+def update_shefix_request_status(
+    request_id: int,
+    request: UpdateSheFixRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    record = session.get(SheFixRequest, request_id)
+    if not record or record.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="SheFix request not found")
+
+    new_status = request.status.strip().lower()
+    if new_status not in ("resolved", "cancelled"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Status must be 'resolved' or 'cancelled'.",
+        )
+
+    record.status = new_status
+    record.resolved_at = datetime.now(timezone.utc)
+    session.add(record)
+    session.commit()
+    session.refresh(record)
+    return _shefix_request_payload(record)
