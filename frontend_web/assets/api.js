@@ -155,6 +155,12 @@ export const api = {
     request(`/api/v1/community/posts/${postId}/comments`, { method: "POST", body: { comment } }),
   lessonProgress: (lessonId, payload) =>
     request(`/api/v1/education/lessons/${lessonId}/progress`, { method: "POST", body: payload }),
+  adminVerificationQueue: () => request("/api/v1/verification/admin/queue"),
+  adminReviewVerification: (id, payload) =>
+    request(`/api/v1/verification/admin/${id}/review`, { method: "POST", body: payload }),
+  adminDriverApplications: () => request("/api/v1/drivers/applications"),
+  adminReviewDriverApplication: (id, payload) =>
+    request(`/api/v1/drivers/applications/${id}/review`, { method: "POST", body: payload }),
   sheFixRequests: () => request("/api/v1/education/shefix/requests"),
   createSheFixRequest: (payload) =>
     request("/api/v1/education/shefix/requests", { method: "POST", body: payload }),
