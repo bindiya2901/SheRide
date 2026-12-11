@@ -1358,6 +1358,15 @@ function shareTrip(id) {
 
 const clickActions = {
   "auth-tab": (el) => renderAuth(el.dataset.tab),
+  "shefix-resolve": (el) => {
+    api
+      .updateSheFixRequest(Number(el.dataset.id), "resolved")
+      .then(() => {
+        toast("Marked as resolved.");
+        renderLearn();
+      })
+      .catch(handleError);
+  },
   demo: async (el) => {
     const creds = DEMO[el.dataset.role];
     try {
@@ -1586,14 +1595,6 @@ document.addEventListener("change", (ev) => {
   } else if (act === "pref") {
     state.booking.preference = el.value;
     renderBook();
-  } else if (act === "shefix-resolve") {
-    api
-      .updateSheFixRequest(Number(el.dataset.id), "resolved")
-      .then(() => {
-        toast("Marked as resolved.");
-        renderLearn();
-      })
-      .catch(handleError);
   }
 });
 
