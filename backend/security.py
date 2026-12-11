@@ -43,10 +43,13 @@ def get_current_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
-    return user
-
-
-DESIGNATED_ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@sheride.app").lower().strip()
+    if not getattr(user, "is_active", True):
+        # Disabled accounts lose live tokens too, not just new sign-ins.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been disabled. Contact SheRide support.",
+        )
+    return user = os.getenv("ADMIN_EMAIL", "admin@sheride.app").lower().strip()
 
 
 def require_role(allowed_roles: List[str]):
